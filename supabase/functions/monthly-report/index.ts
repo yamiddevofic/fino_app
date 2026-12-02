@@ -118,22 +118,59 @@ interface ReportContent {
   resumen: string;
   puntaje: number;
   puntaje_explicacion: string;
+  consejos: Consejo[];
+  lo_que_haces_bien: string[];
   secciones: { titulo: string; parrafos: string[]; puntos: string[] }[];
-  recomendaciones: { accion: string; impacto: string; prioridad: string }[];
   meta_del_mes: string;
 }
 
+/// El centro del informe: un consejo hecho para esta persona.
+interface Consejo {
+  titulo: string;
+  /// El dato de la persona que motiva el consejo.
+  por_que: string;
+  pasos: string[];
+  /// Pesos al mes que podria liberar; null si no se puede estimar.
+  ahorro_mensual: number | null;
+  prioridad: string;
+  tema: string;
+}
+
+const TEMAS: Record<string, string> = {
+  gastos: "Gastos",
+  ahorro: "Ahorro",
+  deudas: "Deudas",
+  habitos: "Hábitos",
+  ingresos: "Ingresos",
+};
+
 const SYSTEM_PROMPT = `Eres un asesor financiero personal para una persona en Colombia (pesos colombianos, COP).
-Recibes un resumen de estadísticas de su mes (no sus registros). Escribe un informe claro, cálido y honesto,
-en español neutro, que le ayude a tomar consciencia de su vida financiera y a decidir mejor.
-- Usa solo los datos recibidos; no inventes cifras. Cita montos con formato $ 1.234.567.
-- Sé concreto: menciona categorías y montos reales. Evita juicios morales sobre en qué gasta.
-- Recomendaciones accionables para el próximo mes, con el impacto estimado en pesos cuando se pueda.
+Recibes un resumen de estadísticas de su mes (no sus registros). Lo más importante del informe son
+los CONSEJOS PERSONALIZADOS: escritos para esta persona y no para cualquiera, en español neutro,
+con un tono cálido, honesto y sin juicios morales sobre en qué gasta.
+
+Cómo escribir cada consejo:
+- Debe nacer de un dato concreto suyo: una categoría y su monto o su cambio frente al mes anterior,
+  un gasto que se repite (por su nombre), los gastos hormiga, el día de la semana en que más gasta,
+  su tasa de ahorro, sus meses de colchón, sus deudas o compras pendientes, o una de las alertas.
+  En "por_que" cita ese dato con su cifra real.
+- Prohibido el consejo genérico ("haz un presupuesto", "gasta menos") si no está atado a sus cifras.
+- "pasos": 2 o 3 acciones concretas que pueda hacer esta semana (qué, cuánto, cuándo).
+- "ahorro_mensual": pesos al mes que podría liberar, calculado con sus cifras y siendo prudente;
+  null si el consejo no se puede medir en dinero. No sumes dos veces el mismo ahorro en dos consejos.
+- Ordénalos del de mayor impacto al de menor.
+- No recomiendes productos financieros, bancos ni inversiones concretas.
+
+Usa solo los datos recibidos; no inventes cifras. Cita montos con formato $ 1.234.567.
 Responde SOLO un objeto JSON con esta forma exacta:
-{"titulo": string, "resumen": string (2-3 frases), "puntaje": entero 0-100 (salud financiera),
- "puntaje_explicacion": string, "secciones": [{"titulo": string, "parrafos": [string], "puntos": [string]}] (3 a 5),
- "recomendaciones": [{"accion": string, "impacto": string, "prioridad": "alta"|"media"|"baja"}] (3 a 5),
- "meta_del_mes": string}`;
+{"titulo": string, "resumen": string (2-3 frases),
+ "puntaje": entero 0-100 (salud financiera), "puntaje_explicacion": string,
+ "consejos": [{"titulo": string (imperativo y corto), "por_que": string, "pasos": [string],
+   "ahorro_mensual": número | null, "prioridad": "alta"|"media"|"baja",
+   "tema": "gastos"|"ahorro"|"deudas"|"habitos"|"ingresos"}] (3 a 5),
+ "lo_que_haces_bien": [string] (1 a 3, con datos suyos; vacío si no hay nada que destacar),
+ "secciones": [{"titulo": string, "parrafos": [string], "puntos": [string]}] (2 a 4, análisis breve),
+ "meta_del_mes": string (una meta medible para el próximo mes, ligada al primer consejo)}`;
 
 async function askModel(
   apiKey: string,
@@ -151,7 +188,7 @@ async function askModel(
     body: JSON.stringify({
       model,
       temperature: 0.4,
-      max_tokens: 2500,
+      max_tokens: 3500,
       response_format: { type: "json_object" },
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
@@ -195,14 +232,23 @@ function normalize(raw: Record<string, unknown>): ReportContent {
         parrafos: strs(s?.parrafos, 4),
         puntos: strs(s?.puntos, 8),
       })).filter((s) => s.titulo),
-    recomendaciones: (Array.isArray(raw.recomendaciones) ? raw.recomendaciones : [])
-      .slice(0, 6).map((r: Record<string, unknown>) => ({
-        accion: str(r?.accion),
-        impacto: str(r?.impacto),
-        prioridad: ["alta", "media", "baja"].includes(str(r?.prioridad))
-          ? str(r?.prioridad)
-          : "media",
-      })).filter((r) => r.accion),
+    consejos: (Array.isArray(raw.consejos) ? raw.consejos : []).slice(0, 6)
+      .map((r: Record<string, unknown>) => {
+        const ahorro = Math.round(Number(r?.ahorro_mensual));
+        return {
+          titulo: str(r?.titulo),
+          por_que: str(r?.por_que),
+          pasos: strs(r?.pasos, 4),
+          ahorro_mensual: r?.ahorro_mensual != null && Number.isFinite(ahorro) && ahorro > 0
+            ? ahorro
+            : null,
+          prioridad: ["alta", "media", "baja"].includes(str(r?.prioridad))
+            ? str(r?.prioridad)
+            : "media",
+          tema: Object.hasOwn(TEMAS, str(r?.tema)) ? str(r?.tema) : "gastos",
+        };
+      }).filter((r) => r.titulo),
+    lo_que_haces_bien: strs(raw.lo_que_haces_bien, 3),
     meta_del_mes: str(raw.meta_del_mes),
   };
 }
@@ -253,6 +299,7 @@ function renderReport(
   );
   const scoreColor = c.puntaje >= 70 ? "#059669" : c.puntaje >= 40 ? "#d97706" : "#e11d48";
   const savings = Number(stats.savings);
+  const totalSavings = c.consejos.reduce((sum, t) => sum + (t.ahorro_mensual ?? 0), 0);
 
   return `<!doctype html>
 <html lang="es"><head><meta charset="utf-8">
@@ -292,8 +339,28 @@ function renderReport(
   .tag { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 99px; text-transform: uppercase; }
   .alta { background: #ffe4e6; color: #be123c; } .media { background: #fef3c7; color: #b45309; } .baja { background: #dcfce7; color: #047857; }
   .goal { background: #eef2ff; border-color: #c7d2fe; }
+  .advice { margin: 22px 0 8px; }
+  .advice-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+  .advice-head h2 { font-size: 22px; margin: 0; color: #1f2333; }
+  .advice-head p { margin: 2px 0 0; color: #6b6f80; font-size: 14px; }
+  .potential { background: #dcfce7; color: #047857; border-radius: 12px; padding: 8px 12px; font-size: 13px; text-align: right; }
+  .potential b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .tip { display: grid; grid-template-columns: 40px 1fr; gap: 14px; background: #fff; border: 1px solid #e6e6ef; border-left: 6px solid #d97706; border-radius: 16px; padding: 18px 20px; margin: 12px 0; break-inside: avoid; }
+  .tip.p-alta { border-left-color: #e11d48; } .tip.p-baja { border-left-color: #059669; }
+  .tip .num { width: 36px; height: 36px; border-radius: 50%; background: linear-gradient(135deg, #4338ca, #7c3aed); color: #fff; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+  .tip h3 { margin: 4px 0 8px; font-size: 18px; line-height: 1.3; }
+  .tip .labels { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .tip .theme { background: #eef2ff; color: #4338ca; }
+  .tip .why { background: #f6f7fb; border-radius: 10px; padding: 10px 12px; margin: 10px 0 0; font-size: 14px; }
+  .tip .why span { display: block; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #6b6f80; margin-bottom: 2px; }
+  .tip ul.steps { list-style: none; padding: 0; margin: 12px 0 0; }
+  .tip ul.steps li { position: relative; padding-left: 26px; margin: 6px 0; }
+  .tip ul.steps li::before { content: ""; position: absolute; left: 0; top: 3px; width: 14px; height: 14px; border: 2px solid #a5b4fc; border-radius: 4px; }
+  .tip .save { display: inline-block; margin-top: 10px; background: #dcfce7; color: #047857; font-weight: 700; font-size: 13px; border-radius: 99px; padding: 4px 12px; font-variant-numeric: tabular-nums; }
+  .good { background: #f0fdf4; border-color: #bbf7d0; }
+  .good h2 { color: #047857; }
   footer { font-size: 12px; color: #8a8ea0; text-align: center; margin-top: 18px; }
-  @media (max-width: 620px) { .grid { grid-template-columns: repeat(2, 1fr); } .bar { grid-template-columns: 100px 1fr 90px; } header h1 { font-size: 22px; } }
+  @media (max-width: 620px) { .grid { grid-template-columns: repeat(2, 1fr); } .bar { grid-template-columns: 100px 1fr 90px; } header h1 { font-size: 22px; } .tip { grid-template-columns: 1fr; } .potential { text-align: left; } }
   @media print { body { background: #fff; } .page { padding: 0; max-width: none; } section, .kpi { border-color: #d9dbe6; } }
 </style></head>
 <body><div class="page">
@@ -311,12 +378,34 @@ function renderReport(
   </div>
 </header>
 
+${c.consejos.length ? `<div class="advice">
+<div class="advice-head">
+  <div><h2>Tus consejos personalizados</h2><p>Hechos con tus cifras de este mes, del más al menos importante.</p></div>
+  ${totalSavings > 0 ? `<div class="potential">Podrías liberar hasta<b>${cop(totalSavings)}</b>al mes</div>` : ""}
+</div>
+${c.consejos.map((t, i) => `<article class="tip p-${t.prioridad}">
+  <div class="num">${i + 1}</div>
+  <div>
+    <div class="labels"><span class="tag theme">${esc(TEMAS[t.tema])}</span><span class="tag ${t.prioridad}">Prioridad ${esc(t.prioridad)}</span></div>
+    <h3>${esc(t.titulo)}</h3>
+    ${t.por_que ? `<div class="why"><span>Por qué te lo digo</span>${esc(t.por_que)}</div>` : ""}
+    ${t.pasos.length ? `<ul class="steps">${t.pasos.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>` : ""}
+    ${t.ahorro_mensual ? `<span class="save">Hasta ${cop(t.ahorro_mensual)} al mes</span>` : ""}
+  </div>
+</article>`).join("\n")}
+</div>` : ""}
+
+${c.meta_del_mes ? `<section class="goal"><h2>Tu meta del próximo mes</h2><p>${esc(c.meta_del_mes)}</p></section>` : ""}
+
 <div class="grid">
   <div class="kpi"><span>Ingresos</span><b>${cop(stats.income)}</b></div>
   <div class="kpi"><span>Gastos</span><b>${cop(stats.expense)}</b></div>
   <div class="kpi"><span>Ahorro</span><b style="color:${savings < 0 ? "#e11d48" : "#059669"}">${cop(stats.savings)}</b></div>
   <div class="kpi"><span>Tasa de ahorro</span><b>${pct(stats.savingsRate)}</b></div>
 </div>
+
+${c.lo_que_haces_bien.length ? `<section class="good"><h2>Lo que estás haciendo bien</h2>
+<ul>${c.lo_que_haces_bien.map((p) => `<li>${esc(p)}</li>`).join("")}</ul></section>` : ""}
 
 ${c.secciones.map((s) => `<section><h2>${esc(s.titulo)}</h2>
   ${s.parrafos.map((p) => `<p>${esc(p)}</p>`).join("")}
@@ -336,14 +425,6 @@ ${trend.length ? `<section><h2>Tus últimos meses</h2>
 </div>${esc(t.label)}</div>`).join("")}</div>
 <div class="legend"><i style="background:#059669"></i>Ingresos <i style="background:#e11d48"></i>Gastos</div>
 </section>` : ""}
-
-${c.recomendaciones.length ? `<section><h2>Qué hacer el próximo mes</h2><table>
-<tr><th>Acción</th><th>Impacto</th><th></th></tr>
-${c.recomendaciones.map((r) => `<tr><td>${esc(r.accion)}</td><td>${esc(r.impacto)}</td>
-  <td><span class="tag ${r.prioridad}">${esc(r.prioridad)}</span></td></tr>`).join("")}
-</table></section>` : ""}
-
-${c.meta_del_mes ? `<section class="goal"><h2>Tu meta del mes</h2><p>${esc(c.meta_del_mes)}</p></section>` : ""}
 
 <footer>Generado por Fino con IA (${esc(model)}) a partir del resumen de tus estadísticas.
 Es orientativo y no reemplaza la asesoría de un profesional.</footer>

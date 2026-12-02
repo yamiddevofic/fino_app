@@ -136,8 +136,8 @@ class _ReportCardState extends State<ReportCard> {
                             ? 'Inicia sesión con tu cuenta para usarlo.'
                             : current != null
                             ? 'Tu informe de ${reportMonthName(month)} está listo.'
-                            : 'Un análisis de tu mes con recomendaciones. '
-                                  'Uno por mes.',
+                            : 'Consejos personalizados con tus cifras del '
+                                  'mes y cuánto podrías ahorrar. Uno por mes.',
                         style: textTheme.bodySmall?.copyWith(
                           color: tokens.textMuted,
                         ),
