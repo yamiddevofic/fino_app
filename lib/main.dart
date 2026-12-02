@@ -14,6 +14,7 @@ import 'package:fino_app/provider/debts_provider.dart';
 import 'package:fino_app/provider/expenses_provider.dart';
 import 'package:fino_app/provider/incomes_provider.dart';
 import 'package:fino_app/provider/record_provider.dart';
+import 'package:fino_app/provider/fip_chat.dart';
 import 'package:fino_app/provider/report_service.dart';
 import 'package:fino_app/provider/sync_outbox.dart';
 import 'package:fino_app/provider/sync_service.dart';
@@ -28,6 +29,7 @@ import 'package:fino_app/theme/app_theme.dart';
 import 'package:fino_app/widgets/animated_background.dart';
 import 'package:fino_app/widgets/backup_menu.dart';
 import 'package:fino_app/widgets/common.dart';
+import 'package:fino_app/widgets/fip_chat.dart';
 import 'package:fino_app/widgets/sync_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -92,10 +94,13 @@ Future<void> ensureRecordIds() async {
 /// Registra un provider por tipo de registro. Las cajas de Hive deben estar
 /// abiertas antes. Con [supabase] también sincroniza con la nube.
 class AppProviders extends StatelessWidget {
-  const AppProviders({super.key, required this.child, this.supabase});
+  const AppProviders({super.key, required this.child, this.supabase, this.fip});
 
   final Widget child;
   final SupabaseClient? supabase;
+
+  /// Quien responde por Fip; sin él se usa Supabase, si hay conexión.
+  final FipBackend? fip;
 
   @override
   Widget build(BuildContext context) => MultiProvider(
@@ -115,6 +120,9 @@ class AppProviders extends StatelessWidget {
       ChangeNotifierProvider(create: (_) => AppLock()),
       if (supabase case final client?)
         Provider<ReportService?>.value(value: ReportService(client)),
+      if (fip ?? (supabase == null ? null : FipService(supabase!))
+          case final backend?)
+        ChangeNotifierProvider<FipChat?>(create: (_) => FipChat(backend)),
       if (supabase case final client?)
         ChangeNotifierProvider(
           create: (context) => SyncService(
@@ -298,7 +306,9 @@ class _HomeShellState extends State<HomeShell>
                       MediaQuery.sizeOf(context).width >=
                       extendedRailBreakpoint,
                 ),
-                Expanded(child: content),
+                Expanded(
+                  child: _WithFip(raised: kind != null, child: content),
+                ),
               ],
             ),
           ),
@@ -310,7 +320,10 @@ class _HomeShellState extends State<HomeShell>
       extendBody: true,
       body: AnimatedBackground(
         accent: accent,
-        child: SafeArea(bottom: false, child: content),
+        child: SafeArea(
+          bottom: false,
+          child: _WithFip(raised: kind != null, child: content),
+        ),
       ),
       // Barra translúcida con desenfoque: el contenido se intuye por debajo
       // sin competir con la navegación.
@@ -337,6 +350,33 @@ class _HomeShellState extends State<HomeShell>
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Pone el botón de Fip abajo a la derecha. En las secciones con botón de
+/// agregar ([raised]) va encima de ese botón.
+class _WithFip extends StatelessWidget {
+  const _WithFip({required this.raised, required this.child});
+
+  final bool raised;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final wide = isWideLayout(context);
+    final base = MediaQuery.paddingOf(context).bottom + (wide ? 24 : 16);
+    return Stack(
+      children: [
+        Positioned.fill(child: child),
+        AnimatedPositioned(
+          duration: const Duration(milliseconds: 240),
+          curve: Curves.easeOutCubic,
+          right: wide ? 32 : 20,
+          bottom: raised ? base + 56 + 14 : base,
+          child: const FipLauncher(),
+        ),
+      ],
     );
   }
 }

@@ -14,6 +14,7 @@
 - **PIN**: Tras iniciar sesión la app pide un PIN de 4 dígitos para abrirse, también al volver después de más de un minuto en segundo plano. Si lo olvidas, «¿Olvidaste tu PIN?» pide la contraseña de la cuenta para crear uno nuevo.
 - **Estadísticas**: El icono de gráfica de la barra superior abre un análisis del mes, 3 meses, 6 meses o el año: ingresos, gastos, tasa de ahorro y cambio frente al período anterior; alertas para decidir (si gastas más de lo que ganas, la proyección del mes, categorías que se dispararon, gastos hormiga, ingresos concentrados); en qué se va el dinero, gastos que se repiten cada mes, gasto por día de la semana, tendencia de 6 meses y cuántos meses cubre tu saldo. Todo se calcula en el dispositivo.
 - **Informe mensual con IA**: Desde Estadísticas, con cuenta, se genera un informe del mes, o de varios meses, con [OpenRouter](https://openrouter.ai): consejos personalizados con sus cifras (por qué, pasos concretos y ahorro estimado al mes), puntaje de salud financiera y diagnóstico. Se elige el mes o un rango de hasta 12 meses; uno por período, que se puede regenerar hasta completar 3 (lo controla el servidor) y a la IA se envía el resumen de estadísticas, no los registros. Se ve como HTML embebido y se exporta a PDF.
+- **Fip, asistente con IA**: Un robot abajo a la derecha abre un chat para preguntar por tus finanzas o pedir consejo. Fip ve el resumen de estadísticas del mes, los últimos 3 y los últimos 12 meses, no los registros; la conversación no se guarda. Necesita cuenta y tiene un cupo de 30 mensajes al día.
 - **Exportar e importar datos**: Desde el menú de la barra superior (⋮) guarda un respaldo en un archivo JSON con todos los registros (ingresos, gastos, deudas y compras) y tus categorías propias. Al importar se muestra el contenido del respaldo y se elige entre **Combinar** (agrega lo que falta y omite los registros y categorías que ya existen, así que importar dos veces el mismo archivo no duplica nada) o **Reemplazar** (borra los datos actuales). En ambos casos las deudas y compras pagadas siguen enlazadas con su gasto.
 - **Filtro por mes**: Cada sección muestra el total del mes elegido.
 - **Montos en pesos colombianos**: Acepta `1.500.000`, `1500,50` o `$ 20.000`.
@@ -96,6 +97,8 @@ La carpeta `deploy/` publica Fino en https://fino.yamid.dev con nginx y Cloudfla
 ### Supabase
 
 El informe con IA lo genera la función `supabase/functions/monthly-report`, que guarda cada informe en la tabla `ai_reports`. Necesita el secreto `OPENROUTER_API_KEY` (y, opcional, `OPENROUTER_MODEL`; por defecto `google/gemini-2.5-flash`) en Supabase → Edge Functions → Secrets.
+
+El chat de Fip usa la función `supabase/functions/fip-chat`, con los mismos secretos, y cuenta los mensajes del día en la tabla `ai_chat_usage`.
 
 El proyecto y la clave publicable están en `lib/config.dart`; la clave puede ir en la app porque las políticas de seguridad por filas (RLS) limitan cada cuenta a sus datos. El esquema está en `supabase/migrations/`: tablas `records` y `categories`, con `updated_at` fijado por el servidor como cursor de sincronización y `deleted_at` para propagar los borrados. La lógica está en `lib/provider/sync_service.dart` y `lib/provider/sync_outbox.dart`.
 

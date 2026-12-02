@@ -257,7 +257,7 @@ class HomeScreen extends StatelessWidget {
         horizontal,
         8,
         horizontal,
-        MediaQuery.paddingOf(context).bottom + 24,
+        MediaQuery.paddingOf(context).bottom + 96,
       ),
       children: [
         ContentWidth(

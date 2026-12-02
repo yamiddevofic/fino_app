@@ -250,7 +250,7 @@ class _RecordsScreenState<T extends FinanceRecord>
           child: ContentWidth(
             maxWidth: wideContentMaxWidth,
             child: Padding(
-              padding: EdgeInsets.fromLTRB(32, 8, 32, bottomInset + 96),
+              padding: EdgeInsets.fromLTRB(32, 8, 32, bottomInset + 168),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -308,7 +308,7 @@ class _RecordsScreenState<T extends FinanceRecord>
         SliverToBoxAdapter(
           child: ContentWidth(
             child: Padding(
-              padding: EdgeInsets.fromLTRB(20, 12, 20, bottomInset + 96),
+              padding: EdgeInsets.fromLTRB(20, 12, 20, bottomInset + 168),
               child: list,
             ),
           ),
