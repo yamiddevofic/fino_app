@@ -72,6 +72,8 @@ class Insight {
 class FinanceStats {
   FinanceStats._({
     required this.period,
+    required this.months,
+    required this.closed,
     required this.start,
     required this.end,
     required this.income,
@@ -102,11 +104,17 @@ class FinanceStats {
     required Iterable<FinanceRecord> buys,
     required StatsPeriod period,
     DateTime? now,
+    // Largo del período en meses, si no es el de [period] (informe de un
+    // rango elegido). El período termina en el mes de [now].
+    int? months,
+    // El período ya terminó: no hay proyección del mes en curso.
+    bool closed = false,
   }) {
     final today = DateUtils.dateOnly(now ?? DateTime.now());
-    final start = DateTime(today.year, today.month - period.months + 1);
+    final span = months ?? period.months;
+    final start = DateTime(today.year, today.month - span + 1);
     final end = DateTime(today.year, today.month + 1);
-    final previousStart = DateTime(start.year, start.month - period.months);
+    final previousStart = DateTime(start.year, start.month - span);
 
     bool inRange(FinanceRecord r, DateTime from, DateTime to) {
       final d = r.date;
@@ -213,7 +221,7 @@ class FinanceStats {
     // Promedio de gasto de los últimos 3 meses completos (o los que haya).
     final completed = trend.sublist(2, 5).where((m) => m.expenses > 0);
     final averageMonthlyExpense = completed.isEmpty
-        ? expense / period.months
+        ? expense / span
         : completed.fold(0.0, (s, m) => s + m.expenses) / completed.length;
 
     final pendingDebts = debts.where((r) => !r.done).toList();
@@ -232,6 +240,8 @@ class FinanceStats {
 
     return FinanceStats._(
       period: period,
+      months: span,
+      closed: closed,
       start: start,
       end: end,
       income: income,
@@ -261,6 +271,12 @@ class FinanceStats {
   }
 
   final StatsPeriod period;
+
+  /// Meses que abarca el período.
+  final int months;
+
+  /// El período ya terminó, así que no se proyecta el mes en curso.
+  final bool closed;
   final DateTime start;
 
   /// Primer día después del período.
@@ -319,7 +335,9 @@ class FinanceStats {
     double r(double v) => (v * 100).roundToDouble() / 100;
     final monthLabel = DateFormat.MMM('es');
     return {
-      'period': period.label,
+      'months': months,
+      'from': DateFormat('y-MM').format(start),
+      'to': DateFormat('y-MM').format(DateTime(end.year, end.month - 1)),
       'income': r(income),
       'expense': r(expense),
       'savings': r(savings),
@@ -355,7 +373,7 @@ class FinanceStats {
       'weekdays': {
         for (final (i, v) in weekdayTotals.indexed) weekdayNames[i]: r(v),
       },
-      'projectedMonthExpense': r(projectedExpense),
+      if (!closed) 'projectedMonthExpense': r(projectedExpense),
       'balance': r(balance),
       'averageMonthlyExpense': r(averageMonthlyExpense),
       'runwayMonths': runwayMonths,
@@ -405,9 +423,7 @@ class FinanceStats {
       );
     }
 
-    if (period == StatsPeriod.month &&
-        projectedExpense > income &&
-        income > 0) {
+    if (months == 1 && !closed && projectedExpense > income && income > 0) {
       result.add(
         Insight(
           'Al ritmo actual gastarás ${formatCop(projectedExpense)} este mes y '
@@ -467,7 +483,7 @@ class FinanceStats {
     }
 
     if (recurring.isNotEmpty && income > 0) {
-      final monthlyIncome = income / period.months;
+      final monthlyIncome = income / months;
       result.add(
         Insight(
           'Tus gastos que se repiten cada mes suman ${formatCop(recurringMonthly)}, '

@@ -12,7 +12,7 @@ class FakeReportService implements ReportService {
   FakeReportService(this.reports);
 
   List<MonthlyReport> reports;
-  final requests = <bool>[];
+  final requests = <(String, bool)>[];
 
   @override
   SupabaseClient get client => throw UnimplementedError();
@@ -25,14 +25,14 @@ class FakeReportService implements ReportService {
 
   @override
   Future<MonthlyReport> generate(
+    ReportPeriod period,
     Map<String, Object?> stats, {
     bool regenerate = false,
   }) async {
-    requests.add(regenerate);
-    final month = ReportService.currentMonth();
-    final previous = reports.where((r) => r.month == month).firstOrNull;
+    requests.add((period.key, regenerate));
+    final previous = reports.where((r) => r.period == period).firstOrNull;
     return MonthlyReport(
-      month,
+      period,
       '<p>nuevo</p>',
       generations: (previous?.generations ?? 0) + 1,
     );
@@ -42,44 +42,70 @@ class FakeReportService implements ReportService {
 void main() {
   setUpAll(() => initializeDateFormatting('es'));
 
+  final current = ReportPeriod.current();
+
   Future<void> pumpCard(WidgetTester tester, FakeReportService service) async {
     await tester.pumpWidget(
       Provider<ReportService?>.value(
         value: service,
         child: MaterialApp(
           theme: buildTheme(Brightness.light),
-          home: Scaffold(body: ReportCard(stats: () => {'income': 100})),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ReportCard(stats: (_) => {'income': 100}),
+            ),
+          ),
         ),
       ),
     );
     await tester.pumpAndSettle();
   }
 
-  testWidgets('regenera el informe del mes tras confirmar', (tester) async {
-    final month = ReportService.currentMonth();
-    final service = FakeReportService([MonthlyReport(month, '<p>viejo</p>')]);
+  test('la clave del período distingue un mes de un rango', () {
+    final nov = DateTime(2026, 11);
+    expect(ReportPeriod.month(nov).key, '2026-11');
+    final range = ReportPeriod(DateTime(2026, 9), nov);
+    expect(range.key, '2026-09_2026-11');
+    expect(range.months, 3);
+    expect(ReportPeriod.parse('2026-09_2026-11'), range);
+    expect(ReportPeriod(DateTime(2025, 11), DateTime(2026, 1)).months, 3);
+  });
+
+  test('nombra el período en palabras', () {
+    expect(
+      reportPeriodName(ReportPeriod.month(DateTime(2026, 11))),
+      'noviembre de 2026',
+    );
+    expect(
+      reportPeriodName(ReportPeriod(DateTime(2026, 9), DateTime(2026, 11))),
+      'septiembre a noviembre de 2026',
+    );
+    expect(
+      reportPeriodName(ReportPeriod(DateTime(2025, 11), DateTime(2026, 1))),
+      'noviembre de 2025 a enero de 2026',
+    );
+  });
+
+  testWidgets('regenera el informe del período tras confirmar', (tester) async {
+    final service = FakeReportService([MonthlyReport(current, '<p>viejo</p>')]);
     await pumpCard(tester, service);
 
     expect(find.text('Ver informe'), findsOneWidget);
-    expect(
-      find.text('Puedes regenerarlo 2 veces más este mes.'),
-      findsOneWidget,
-    );
+    expect(find.text('Puedes regenerarlo 2 veces más.'), findsOneWidget);
 
     await tester.tap(find.text('Regenerar'));
     await tester.pumpAndSettle();
-    expect(find.text('¿Regenerar el informe del mes?'), findsOneWidget);
+    expect(find.text('¿Regenerar el informe?'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'Regenerar'));
     await tester.pump();
 
-    expect(service.requests, [true]);
+    expect(service.requests, [(current.key, true)]);
   });
 
   testWidgets('sin cupo no deja regenerar', (tester) async {
-    final month = ReportService.currentMonth();
     final service = FakeReportService([
       MonthlyReport(
-        month,
+        current,
         '<p>viejo</p>',
         generations: ReportService.maxGenerations,
       ),
@@ -87,7 +113,7 @@ void main() {
     await pumpCard(tester, service);
 
     expect(
-      find.text('Ya usaste las regeneraciones de este mes.'),
+      find.text('Ya usaste las regeneraciones de este informe.'),
       findsOneWidget,
     );
     final button = tester.widget<OutlinedButton>(
@@ -99,18 +125,57 @@ void main() {
     expect(button.onPressed, isNull);
   });
 
-  testWidgets('el primer informe del mes se genera sin regenerar', (
-    tester,
-  ) async {
-    final service = FakeReportService([]);
+  testWidgets('genera el informe de los últimos 3 meses', (tester) async {
+    final service = FakeReportService([MonthlyReport(current, '<p>mes</p>')]);
     await pumpCard(tester, service);
 
-    expect(find.text('Regenerar'), findsNothing);
+    // El informe del mes ya existe; el de 3 meses todavía no.
+    await tester.tap(find.byKey(const ValueKey('report-period')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Últimos 3 meses'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Elegir'));
+    await tester.pumpAndSettle();
+
+    final quarter = ReportPeriod(
+      DateTime(current.from.year, current.from.month - 2),
+      current.to,
+    );
+    expect(find.text('Generar informe'), findsOneWidget);
+    expect(
+      find.text('Informe de ${reportPeriodName(current)}'),
+      findsOneWidget,
+    );
+
     await tester.tap(find.text('Generar informe'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Generar'));
     await tester.pump();
 
-    expect(service.requests, [false]);
+    expect(service.requests, [(quarter.key, false)]);
+  });
+
+  testWidgets('no deja elegir un rango al revés', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(Brightness.light),
+        home: Scaffold(
+          body: PeriodDialog(
+            initial: ReportPeriod(DateTime(2026, 11), DateTime(2026, 9)),
+            now: DateTime(2026, 12, 2),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('"Desde" no puede ser después de "Hasta".'),
+      findsOneWidget,
+    );
+    final choose = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Elegir'),
+    );
+    expect(choose.onPressed, isNull);
   });
 }

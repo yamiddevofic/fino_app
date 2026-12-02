@@ -4,6 +4,7 @@ import 'package:fino_app/models/expenses_model.dart';
 import 'package:fino_app/models/incomes_model.dart';
 import 'package:fino_app/models/record_kind.dart';
 import 'package:fino_app/provider/record_provider.dart';
+import 'package:fino_app/provider/report_service.dart';
 import 'package:fino_app/provider/stats.dart';
 import 'package:fino_app/theme/app_theme.dart';
 import 'package:fino_app/utils/amount.dart';
@@ -64,15 +65,7 @@ class _StatsScreenState extends State<StatsScreen> {
         label('Para tomar decisiones'),
         block(_Insights(insights: insights)),
       ],
-      ReportCard(
-        stats: () => FinanceStats.compute(
-          incomes: context.read<RecordProvider<Income>>().records,
-          expenses: context.read<RecordProvider<Expense>>().records,
-          debts: context.read<RecordProvider<Debt>>().records,
-          buys: context.read<RecordProvider<Buy>>().records,
-          period: StatsPeriod.month,
-        ).toReportJson(),
-      ),
+      ReportCard(stats: (period) => _reportStats(context, period)),
       if (stats.categories.isNotEmpty) ...[
         label('En qué se va tu dinero'),
         block(_Categories(stats: stats)),
@@ -173,6 +166,22 @@ class _StatsScreenState extends State<StatsScreen> {
       ),
     );
   }
+}
+
+/// Resumen de [period] para el informe con IA. Un período que ya terminó se
+/// calcula a su último día y sin proyectar el mes en curso.
+Map<String, Object?> _reportStats(BuildContext context, ReportPeriod period) {
+  final closed = !period.includesCurrentMonth();
+  return FinanceStats.compute(
+    incomes: context.read<RecordProvider<Income>>().records,
+    expenses: context.read<RecordProvider<Expense>>().records,
+    debts: context.read<RecordProvider<Debt>>().records,
+    buys: context.read<RecordProvider<Buy>>().records,
+    period: StatsPeriod.month,
+    months: period.months,
+    now: closed ? DateTime(period.to.year, period.to.month + 1, 0) : null,
+    closed: closed,
+  ).toReportJson();
 }
 
 String _signedPct(double value) =>

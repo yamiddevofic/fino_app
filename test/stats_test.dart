@@ -150,4 +150,38 @@ void main() {
     expect((json['categories'] as List).single, containsPair('name', 'Comida'));
     expect(json.toString(), isNot(contains('Nombre privado')));
   });
+
+  test('un informe de varios meses ya cerrados no proyecta el mes', () {
+    final s = FinanceStats.compute(
+      incomes: [
+        i(300000, DateTime(2026, 8, 5)),
+        i(100000, DateTime(2026, 6, 1)),
+      ],
+      expenses: [
+        e('Mercado', 500000, DateTime(2026, 8, 20), 'Comida'),
+        e('Bus', 50000, DateTime(2026, 7, 3), 'Transporte'),
+        e('Fuera del rango', 70000, DateTime(2026, 9, 1), 'Comida'),
+      ],
+      debts: const [],
+      buys: const [],
+      period: StatsPeriod.month,
+      months: 2,
+      now: DateTime(2026, 8, 31),
+      closed: true,
+    );
+    expect(s.start, DateTime(2026, 7));
+    expect(s.income, 300000);
+    expect(s.expense, 550000);
+    // Comparado con los dos meses anteriores (mayo y junio).
+    expect(s.previousIncome, 100000);
+    final json = s.toReportJson();
+    expect(json['months'], 2);
+    expect(json['from'], '2026-07');
+    expect(json['to'], '2026-08');
+    expect(json.containsKey('projectedMonthExpense'), isFalse);
+    expect(
+      s.insights.map((x) => x.text),
+      isNot(contains(startsWith('Al ritmo actual'))),
+    );
+  });
 }

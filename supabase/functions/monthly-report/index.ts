@@ -1,11 +1,13 @@
-// Informe financiero mensual con IA (OpenRouter), uno por cuenta y por mes.
+// Informe financiero con IA (OpenRouter) de un mes o de un rango de meses,
+// uno por cuenta y por periodo.
 //
 // La app envia solo un resumen de estadisticas (totales, categorias,
 // alertas), nunca los registros. La IA devuelve el contenido en JSON y esta
 // funcion lo pone en una plantilla HTML; todo el texto se escapa, asi que la
-// IA no puede inyectar codigo. El informe queda guardado en ai_reports y, si
-// ya existe el del mes, se devuelve sin volver a llamar a la IA, salvo que se
-// pida regenerarlo (hasta MAX_GENERATIONS veces por mes).
+// IA no puede inyectar codigo. El informe queda guardado en ai_reports (la
+// columna month guarda la clave del periodo: "2026-11" o "2026-09_2026-11")
+// y, si ya existe, se devuelve sin volver a llamar a la IA, salvo que se
+// pida regenerarlo (hasta MAX_GENERATIONS veces por periodo).
 //
 // Secretos de la funcion (Supabase > Edge Functions > Secrets):
 //   OPENROUTER_API_KEY  clave de OpenRouter (obligatoria)
@@ -15,8 +17,12 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 
 const DEFAULT_MODEL = "google/gemini-2.5-flash";
 const MAX_STATS_CHARS = 20000;
-/// Veces que se puede generar el informe de un mes, contando la primera.
+/// Veces que se puede generar el informe de un periodo, contando la primera.
 const MAX_GENERATIONS = 3;
+/// Meses que puede abarcar un informe.
+const MAX_PERIOD_MONTHS = 12;
+/// Hasta cuantos meses atras se puede pedir un informe, contando el actual.
+const MAX_MONTHS_BACK = 24;
 /// Un informe "pendiente" mas viejo que esto se considera fallido.
 const STALE_PENDING_MS = 3 * 60 * 1000;
 
@@ -45,6 +51,36 @@ function currentMonth(): string {
   return `${get("year")}-${get("month")}`;
 }
 
+interface Period {
+  from: string;
+  to: string;
+  months: number;
+  /// Clave en ai_reports.
+  key: string;
+}
+
+/// Indice de un mes "AAAA-MM" para comparar y contar meses.
+function monthIndex(month: string): number {
+  const [y, m] = month.split("-").map(Number);
+  return y * 12 + m - 1;
+}
+
+/// Periodo pedido por la app; sin periodo, el mes actual (asi siguen
+/// funcionando las versiones anteriores de la app). null si no es valido.
+function parsePeriod(raw: unknown, current: string): Period | null {
+  const body = (raw ?? { from: current, to: current }) as Record<string, unknown>;
+  const valid = (v: unknown) =>
+    typeof v === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
+  if (!valid(body.from) || !valid(body.to)) return null;
+  const from = body.from as string;
+  const to = body.to as string;
+  const months = monthIndex(to) - monthIndex(from) + 1;
+  if (months < 1 || months > MAX_PERIOD_MONTHS) return null;
+  if (monthIndex(to) > monthIndex(current)) return null;
+  if (monthIndex(current) - monthIndex(from) >= MAX_MONTHS_BACK) return null;
+  return { from, to, months, key: months === 1 ? from : `${from}_${to}` };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "Método no permitido" }, 405);
@@ -57,7 +93,26 @@ Deno.serve(async (req) => {
   if (!user) return json({ error: "Inicia sesión para generar el informe." }, 401);
 
   const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-  const month = currentMonth();
+
+  let stats: Record<string, unknown>;
+  let regenerate = false;
+  let period: Period | null;
+  try {
+    const body = await req.json();
+    stats = body?.stats;
+    regenerate = body?.regenerate === true;
+    period = parsePeriod(body?.period, currentMonth());
+    if (!stats || typeof stats !== "object") throw new Error();
+    if (JSON.stringify(stats).length > MAX_STATS_CHARS) throw new Error();
+  } catch {
+    return json({ error: "Datos del informe no válidos." }, 400);
+  }
+  if (!period) {
+    return json({
+      error: `Elige hasta ${MAX_PERIOD_MONTHS} meses dentro de los últimos ${MAX_MONTHS_BACK}.`,
+    }, 400);
+  }
+  const month = period.key;
 
   const { data: existing } = await admin
     .from("ai_reports")
@@ -66,18 +121,6 @@ Deno.serve(async (req) => {
     .eq("month", month)
     .maybeSingle();
 
-  let stats: Record<string, unknown>;
-  let regenerate = false;
-  try {
-    const body = await req.json();
-    stats = body?.stats;
-    regenerate = body?.regenerate === true;
-    if (!stats || typeof stats !== "object") throw new Error();
-    if (JSON.stringify(stats).length > MAX_STATS_CHARS) throw new Error();
-  } catch {
-    return json({ error: "Datos del informe no válidos." }, 400);
-  }
-
   const generations: number = existing?.generations ?? 0;
   if (existing?.status === "ready") {
     if (!regenerate) {
@@ -85,7 +128,7 @@ Deno.serve(async (req) => {
     }
     if (generations >= MAX_GENERATIONS) {
       return json({
-        error: `Ya generaste el informe ${MAX_GENERATIONS} veces este mes.`,
+        error: `Ya generaste este informe ${MAX_GENERATIONS} veces.`,
       }, 429);
     }
   }
@@ -124,8 +167,8 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const content = await askModel(apiKey, model, month, stats);
-    const html = renderReport(month, stats, content, model);
+    const content = await askModel(apiKey, model, period, stats);
+    const html = renderReport(period, stats, content, model);
     await admin.from("ai_reports").update({ status: "ready", html })
       .eq("user_id", user.id).eq("month", month);
     const used = existing?.status === "ready" ? generations + 1 : Math.max(generations, 1);
@@ -178,7 +221,8 @@ const TEMAS: Record<string, string> = {
 };
 
 const SYSTEM_PROMPT = `Eres un asesor financiero personal para una persona en Colombia (pesos colombianos, COP).
-Recibes un resumen de estadísticas de su mes (no sus registros). Lo más importante del informe son
+Recibes un resumen de estadísticas de un período, de un mes o de varios (no sus registros); se compara
+con el período anterior del mismo largo. Lo más importante del informe son
 los CONSEJOS PERSONALIZADOS: escritos para esta persona y no para cualquiera, en español neutro,
 con un tono cálido, honesto y sin juicios morales sobre en qué gasta.
 
@@ -191,6 +235,7 @@ Cómo escribir cada consejo:
 - "pasos": 2 o 3 acciones concretas que pueda hacer esta semana (qué, cuánto, cuándo).
 - "ahorro_mensual": pesos al mes que podría liberar, calculado con sus cifras y siendo prudente;
   null si el consejo no se puede medir en dinero. No sumes dos veces el mismo ahorro en dos consejos.
+- Si el período tiene varios meses, habla de promedios por mes y de cómo cambió de un mes a otro.
 - Ordénalos del de mayor impacto al de menor.
 - No recomiendes productos financieros, bancos ni inversiones concretas.
 
@@ -208,7 +253,7 @@ Responde SOLO un objeto JSON con esta forma exacta:
 async function askModel(
   apiKey: string,
   model: string,
-  month: string,
+  period: Period,
   stats: Record<string, unknown>,
 ): Promise<ReportContent> {
   const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
@@ -227,7 +272,9 @@ async function askModel(
         { role: "system", content: SYSTEM_PROMPT },
         {
           role: "user",
-          content: `Mes del informe: ${month}.\nEstadísticas:\n${JSON.stringify(stats)}`,
+          content: `Período del informe: ${periodName(period)} (${period.months} ${
+            period.months === 1 ? "mes" : "meses"
+          }).\nEstadísticas:\n${JSON.stringify(stats)}`,
         },
       ],
     }),
@@ -312,16 +359,27 @@ const MONTHS = [
   "septiembre", "octubre", "noviembre", "diciembre",
 ];
 
+/// "noviembre de 2026", "septiembre a noviembre de 2026" o "noviembre de
+/// 2025 a enero de 2026".
+function periodName(period: Period): string {
+  const name = (month: string, withYear: boolean) => {
+    const [y, m] = month.split("-").map(Number);
+    return withYear ? `${MONTHS[m - 1]} de ${y}` : MONTHS[m - 1];
+  };
+  if (period.months === 1) return name(period.from, true);
+  const sameYear = period.from.slice(0, 4) === period.to.slice(0, 4);
+  return `${name(period.from, !sameYear)} a ${name(period.to, true)}`;
+}
+
 /// Documento HTML autocontenido (sin scripts ni recursos externos), pensado
 /// para verse en la app e imprimirse en A4.
 function renderReport(
-  month: string,
+  period: Period,
   stats: Record<string, unknown>,
   c: ReportContent,
   model: string,
 ): string {
-  const [y, m] = month.split("-").map(Number);
-  const monthName = `${MONTHS[m - 1]} de ${y}`;
+  const monthName = periodName(period);
   const categories = (Array.isArray(stats.categories) ? stats.categories : [])
     .slice(0, 8) as Record<string, unknown>[];
   const topCategory = Math.max(1, ...categories.map((x) => Number(x.total) || 0));
@@ -413,7 +471,7 @@ function renderReport(
 
 ${c.consejos.length ? `<div class="advice">
 <div class="advice-head">
-  <div><h2>Tus consejos personalizados</h2><p>Hechos con tus cifras de este mes, del más al menos importante.</p></div>
+  <div><h2>Tus consejos personalizados</h2><p>Hechos con tus cifras de ${esc(monthName)}, del más al menos importante.</p></div>
   ${totalSavings > 0 ? `<div class="potential">Podrías liberar hasta<b>${cop(totalSavings)}</b>al mes</div>` : ""}
 </div>
 ${c.consejos.map((t, i) => `<article class="tip p-${t.prioridad}">

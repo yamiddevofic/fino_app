@@ -6,19 +6,24 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
-/// Nombre del mes de un informe: "noviembre de 2026".
-String reportMonthName(String month) {
-  final [year, m] = month.split('-').map(int.parse).toList();
-  return DateFormat.yMMMM('es').format(DateTime(year, m));
+/// Nombre del período de un informe: "noviembre de 2026", "septiembre a
+/// noviembre de 2026" o "noviembre de 2025 a enero de 2026".
+String reportPeriodName(ReportPeriod period) {
+  final full = DateFormat.yMMMM('es');
+  if (period.months == 1) return full.format(period.from);
+  final from = period.from.year == period.to.year
+      ? DateFormat.MMMM('es').format(period.from)
+      : full.format(period.from);
+  return '$from a ${full.format(period.to)}';
 }
 
-/// Tarjeta del informe mensual con IA: generarlo (una vez al mes, con
-/// algunas regeneraciones) y abrir los ya generados.
+/// Tarjeta del informe con IA: elegir el mes o los meses, generarlo (con
+/// algunas regeneraciones por período) y abrir los ya generados.
 class ReportCard extends StatefulWidget {
   const ReportCard({super.key, required this.stats});
 
-  /// Resumen del mes que se envía a la IA, calculado al pedirlo.
-  final Map<String, Object?> Function() stats;
+  /// Resumen del período que se envía a la IA, calculado al pedirlo.
+  final Map<String, Object?> Function(ReportPeriod period) stats;
 
   @override
   State<ReportCard> createState() => _ReportCardState();
@@ -28,6 +33,7 @@ class _ReportCardState extends State<ReportCard> {
   List<MonthlyReport>? _reports;
   String? _error;
   bool _busy = false;
+  ReportPeriod _period = ReportPeriod.current();
 
   ReportService? get _service => context.read<ReportService?>();
 
@@ -48,30 +54,48 @@ class _ReportCardState extends State<ReportCard> {
     }
   }
 
-  /// Genera el informe del mes; si [current] existe, lo regenera.
+  Future<void> _pickPeriod() async {
+    final period = await showDialog<ReportPeriod>(
+      context: context,
+      builder: (_) => PeriodDialog(initial: _period),
+    );
+    if (period != null && mounted) {
+      setState(() {
+        _period = period;
+        _error = null;
+      });
+    }
+  }
+
+  /// Genera el informe del período elegido; si [current] existe, lo
+  /// regenera.
   Future<void> _generate([MonthlyReport? current]) async {
     final service = _service;
     if (service == null) return;
+    final period = _period;
+    final name = reportPeriodName(period);
     final regenerate = current != null;
     final left = current?.regenerationsLeft ?? 0;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(
-          regenerate
-              ? '¿Regenerar el informe del mes?'
-              : '¿Generar el informe del mes?',
+          regenerate ? '¿Regenerar el informe?' : '¿Generar el informe?',
         ),
         content: Text(
-          regenerate
-              ? 'Se hará un informe nuevo con tus cifras de hoy y reemplazará '
-                    'al actual. ${left == 1 ? 'Es la última vez que puedes regenerarlo' : 'Puedes regenerarlo $left veces más'} '
-                    'este mes.'
-              : 'Es uno por mes, y luego puedes regenerarlo '
-                    '${ReportService.maxGenerations - 1} veces. Saldrá mejor '
-                    'cerca de fin de mes, cuando tengas todos tus registros.'
-                    '\n\nA la IA se envía solo el resumen de tus '
-                    'estadísticas, no tus registros.',
+          [
+            regenerate
+                ? 'Se hará un informe nuevo de $name con tus cifras de hoy y '
+                      'reemplazará al actual. ${left == 1 ? 'Es la última vez que puedes regenerarlo.' : 'Puedes regenerarlo $left veces más.'}'
+                : 'Informe de $name. Luego puedes regenerarlo '
+                      '${ReportService.maxGenerations - 1} veces.',
+            if (!regenerate && period.includesCurrentMonth())
+              'Como el mes aún no termina, saldrá mejor cerca de fin de '
+                  'mes, cuando tengas todos tus registros.',
+            if (!regenerate)
+              'A la IA se envía solo el resumen de tus estadísticas, no tus '
+                  'registros.',
+          ].join('\n\n'),
         ),
         actions: [
           TextButton(
@@ -92,14 +116,15 @@ class _ReportCardState extends State<ReportCard> {
     });
     try {
       final report = await service.generate(
-        widget.stats(),
+        period,
+        widget.stats(period),
         regenerate: regenerate,
       );
       if (!mounted) return;
       setState(() {
         _reports = [
           report,
-          ...?_reports?.where((r) => r.month != report.month),
+          ...?_reports?.where((r) => r.period != report.period),
         ];
       });
       _open(report);
@@ -120,10 +145,9 @@ class _ReportCardState extends State<ReportCard> {
     if (service == null) return const SizedBox.shrink();
     final tokens = AppTokens.of(context);
     final textTheme = Theme.of(context).textTheme;
-    final month = ReportService.currentMonth();
     final reports = _reports ?? const <MonthlyReport>[];
-    final current = reports.where((r) => r.month == month).firstOrNull;
-    final past = reports.where((r) => r.month != month).toList();
+    final current = reports.where((r) => r.period == _period).firstOrNull;
+    final others = reports.where((r) => r.period != _period).toList();
 
     return Padding(
       padding: const EdgeInsets.only(top: 20),
@@ -142,18 +166,14 @@ class _ReportCardState extends State<ReportCard> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        'Informe del mes con IA',
-                        style: textTheme.titleSmall,
-                      ),
+                      Text('Informe con IA', style: textTheme.titleSmall),
                       const SizedBox(height: 2),
                       Text(
                         !service.signedIn
                             ? 'Inicia sesión con tu cuenta para usarlo.'
-                            : current != null
-                            ? 'Tu informe de ${reportMonthName(month)} está listo.'
-                            : 'Consejos personalizados con tus cifras del '
-                                  'mes y cuánto podrías ahorrar. Uno por mes.',
+                            : 'Consejos personalizados con tus cifras y '
+                                  'cuánto podrías ahorrar. Elige un mes o '
+                                  'varios.',
                         style: textTheme.bodySmall?.copyWith(
                           color: tokens.textMuted,
                         ),
@@ -172,6 +192,16 @@ class _ReportCardState extends State<ReportCard> {
             ],
             if (service.signedIn) ...[
               const SizedBox(height: 14),
+              OutlinedButton.icon(
+                key: const ValueKey('report-period'),
+                onPressed: _busy ? null : _pickPeriod,
+                style: OutlinedButton.styleFrom(
+                  alignment: Alignment.centerLeft,
+                ),
+                icon: const Icon(Icons.date_range_rounded),
+                label: Text(_capitalize(reportPeriodName(_period))),
+              ),
+              const SizedBox(height: 10),
               if (current != null) ...[
                 Row(
                   children: [
@@ -200,9 +230,9 @@ class _ReportCardState extends State<ReportCard> {
                 const SizedBox(height: 6),
                 Text(
                   switch (current.regenerationsLeft) {
-                    0 => 'Ya usaste las regeneraciones de este mes.',
-                    1 => 'Puedes regenerarlo 1 vez más este mes.',
-                    final n => 'Puedes regenerarlo $n veces más este mes.',
+                    0 => 'Ya usaste las regeneraciones de este informe.',
+                    1 => 'Puedes regenerarlo 1 vez más.',
+                    final n => 'Puedes regenerarlo $n veces más.',
                   },
                   style: textTheme.bodySmall?.copyWith(color: tokens.textMuted),
                 ),
@@ -219,17 +249,157 @@ class _ReportCardState extends State<ReportCard> {
                     _busy ? 'Generando… (hasta 1 minuto)' : 'Generar informe',
                   ),
                 ),
-              for (final r in past)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.history_rounded),
-                  title: Text('Informe de ${reportMonthName(r.month)}'),
-                  onTap: () => _open(r),
-                ),
+              if (others.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                for (final r in others)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.history_rounded),
+                    title: Text('Informe de ${reportPeriodName(r.period)}'),
+                    onTap: () => _open(r),
+                  ),
+              ],
             ],
           ],
         ),
       ),
+    );
+  }
+}
+
+String _capitalize(String s) =>
+    s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
+
+/// Elige el período del informe: atajos comunes o un rango de meses.
+class PeriodDialog extends StatefulWidget {
+  const PeriodDialog({super.key, required this.initial, this.now});
+
+  final ReportPeriod initial;
+
+  /// Fecha de hoy; las pruebas la fijan.
+  final DateTime? now;
+
+  /// Meses hacia atrás que se pueden elegir; igual que MAX_MONTHS_BACK en
+  /// la función.
+  static const monthsBack = 24;
+
+  @override
+  State<PeriodDialog> createState() => _PeriodDialogState();
+}
+
+class _PeriodDialogState extends State<PeriodDialog> {
+  late DateTime _from = widget.initial.from;
+  late DateTime _to = widget.initial.to;
+
+  DateTime get _current => ReportPeriod.current(widget.now).from;
+
+  /// Meses elegibles, del más reciente al más antiguo.
+  List<DateTime> get _options => [
+    for (var i = 0; i < PeriodDialog.monthsBack; i++)
+      DateTime(_current.year, _current.month - i),
+  ];
+
+  Map<String, ReportPeriod> get _presets {
+    final c = _current;
+    return {
+      'Este mes': ReportPeriod.month(c),
+      'Mes pasado': ReportPeriod.month(DateTime(c.year, c.month - 1)),
+      'Últimos 3 meses': ReportPeriod(DateTime(c.year, c.month - 2), c),
+      'Últimos 6 meses': ReportPeriod(DateTime(c.year, c.month - 5), c),
+      'Este año': ReportPeriod(DateTime(c.year), c),
+    };
+  }
+
+  String? get _problem {
+    if (_from.isAfter(_to)) return '"Desde" no puede ser después de "Hasta".';
+    if (ReportPeriod(_from, _to).months > ReportPeriod.maxMonths) {
+      return 'Elige como máximo ${ReportPeriod.maxMonths} meses.';
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = ReportPeriod(_from, _to);
+    final label = DateFormat.yMMMM('es');
+    Widget monthField(
+      String text,
+      DateTime value,
+      ValueChanged<DateTime> onChanged,
+    ) => DropdownButtonFormField<DateTime>(
+      initialValue: value,
+      decoration: InputDecoration(labelText: text),
+      isExpanded: true,
+      items: [
+        for (final m in _options)
+          DropdownMenuItem(value: m, child: Text(_capitalize(label.format(m)))),
+      ],
+      onChanged: (m) {
+        if (m != null) setState(() => onChanged(m));
+      },
+    );
+
+    return AlertDialog(
+      title: const Text('Período del informe'),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final MapEntry(key: name, value: period)
+                      in _presets.entries)
+                    ChoiceChip(
+                      label: Text(name),
+                      selected: selected == period,
+                      showCheckmark: false,
+                      onSelected: (_) => setState(() {
+                        _from = period.from;
+                        _to = period.to;
+                      }),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              // La clave obliga a reconstruir los campos al usar un atajo.
+              Row(
+                key: ValueKey(selected.key),
+                children: [
+                  Expanded(child: monthField('Desde', _from, (m) => _from = m)),
+                  const SizedBox(width: 12),
+                  Expanded(child: monthField('Hasta', _to, (m) => _to = m)),
+                ],
+              ),
+              if (_problem case final problem?) ...[
+                const SizedBox(height: 12),
+                Text(
+                  problem,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: AppTokens.of(context).negative,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: _problem == null
+              ? () => Navigator.pop(context, selected)
+              : null,
+          child: const Text('Elegir'),
+        ),
+      ],
     );
   }
 }
@@ -242,10 +412,10 @@ class ReportScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fileName = 'fino-informe-${report.month}';
+    final fileName = 'fino-informe-${report.period.key}';
     return Scaffold(
       appBar: AppBar(
-        title: Text('Informe de ${reportMonthName(report.month)}'),
+        title: Text('Informe de ${reportPeriodName(report.period)}'),
         actions: [
           if (!ReportView.hasOwnExport)
             TextButton.icon(
