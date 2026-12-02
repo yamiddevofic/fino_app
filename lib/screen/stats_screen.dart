@@ -36,38 +36,101 @@ class _StatsScreenState extends State<StatsScreen> {
     );
     final tokens = AppTokens.of(context);
 
+    final wide = isWideLayout(context);
     var section = 0;
     Widget block(Widget child) => FadeSlideIn(index: section++, child: child);
-    Widget label(String text) => block(
+    // [first] quita el margen superior al encabezar una columna.
+    Widget label(String text, {bool first = false}) => block(
       Padding(
-        padding: const EdgeInsets.only(top: 24),
+        padding: EdgeInsets.only(top: first ? 0 : 24),
         child: SectionLabel(text),
       ),
     );
 
+    final periodSelector = SegmentedButton<StatsPeriod>(
+      segments: [
+        for (final p in StatsPeriod.values)
+          ButtonSegment(value: p, label: Text(p.label)),
+      ],
+      selected: {_period},
+      showSelectedIcon: false,
+      onSelectionChanged: (s) => setState(() => _period = s.first),
+    );
+
+    // Cómo vas y qué hacer: resumen, alertas, informe y categorías.
+    final overview = [
+      block(_Summary(stats: stats)),
+      if (stats.insights case final insights when insights.isNotEmpty) ...[
+        label('Para tomar decisiones'),
+        block(_Insights(insights: insights)),
+      ],
+      ReportCard(
+        stats: () => FinanceStats.compute(
+          incomes: context.read<RecordProvider<Income>>().records,
+          expenses: context.read<RecordProvider<Expense>>().records,
+          debts: context.read<RecordProvider<Debt>>().records,
+          buys: context.read<RecordProvider<Buy>>().records,
+          period: StatsPeriod.month,
+        ).toReportJson(),
+      ),
+      if (stats.categories.isNotEmpty) ...[
+        label('En qué se va tu dinero'),
+        block(_Categories(stats: stats)),
+      ],
+    ];
+
+    // Hábitos y evolución.
+    final habits = [
+      label('Gastos hormiga', first: wide),
+      block(_AntExpenses(stats: stats)),
+      if (stats.recurring.isNotEmpty) ...[
+        label('Se repiten cada mes'),
+        block(_Recurring(stats: stats)),
+      ],
+      label('Tu semana'),
+      block(_Weekdays(stats: stats)),
+      label('Últimos 6 meses'),
+      block(
+        SectionCard(
+          child: MonthlyBars(
+            months: stats.trend,
+            incomeColor: RecordKind.income.accent(context),
+            expenseColor: RecordKind.expense.accent(context),
+          ),
+        ),
+      ),
+      label('Tu colchón'),
+      block(_Cushion(stats: stats)),
+    ];
+
+    Widget column(List<Widget> children) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: children,
+    );
+
+    final horizontal = wide ? 32.0 : 20.0;
     return Scaffold(
       appBar: AppBar(title: const Text('Estadísticas')),
       body: ListView(
         padding: EdgeInsets.fromLTRB(
-          20,
+          horizontal,
           8,
-          20,
+          horizontal,
           MediaQuery.paddingOf(context).bottom + 24,
         ),
         children: [
           ContentWidth(
+            maxWidth: wide ? wideContentMaxWidth : contentMaxWidth,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                SegmentedButton<StatsPeriod>(
-                  segments: [
-                    for (final p in StatsPeriod.values)
-                      ButtonSegment(value: p, label: Text(p.label)),
-                  ],
-                  selected: {_period},
-                  showSelectedIcon: false,
-                  onSelectionChanged: (s) => setState(() => _period = s.first),
-                ),
+                if (wide)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: SizedBox(width: 480, child: periodSelector),
+                  )
+                else
+                  periodSelector,
                 const SizedBox(height: 16),
                 if (stats.isEmpty)
                   EmptyState(
@@ -78,45 +141,19 @@ class _StatsScreenState extends State<StatsScreen> {
                         'estadísticas.',
                   )
                 else ...[
-                  block(_Summary(stats: stats)),
-                  if (stats.insights case final insights
-                      when insights.isNotEmpty) ...[
-                    label('Para tomar decisiones'),
-                    block(_Insights(insights: insights)),
+                  if (wide)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: column(overview)),
+                        const SizedBox(width: 24),
+                        Expanded(child: column(habits)),
+                      ],
+                    )
+                  else ...[
+                    ...overview,
+                    ...habits,
                   ],
-                  ReportCard(
-                    stats: () => FinanceStats.compute(
-                      incomes: context.read<RecordProvider<Income>>().records,
-                      expenses: context.read<RecordProvider<Expense>>().records,
-                      debts: context.read<RecordProvider<Debt>>().records,
-                      buys: context.read<RecordProvider<Buy>>().records,
-                      period: StatsPeriod.month,
-                    ).toReportJson(),
-                  ),
-                  if (stats.categories.isNotEmpty) ...[
-                    label('En qué se va tu dinero'),
-                    block(_Categories(stats: stats)),
-                  ],
-                  label('Gastos hormiga'),
-                  block(_AntExpenses(stats: stats)),
-                  if (stats.recurring.isNotEmpty) ...[
-                    label('Se repiten cada mes'),
-                    block(_Recurring(stats: stats)),
-                  ],
-                  label('Tu semana'),
-                  block(_Weekdays(stats: stats)),
-                  label('Últimos 6 meses'),
-                  block(
-                    SectionCard(
-                      child: MonthlyBars(
-                        months: stats.trend,
-                        incomeColor: RecordKind.income.accent(context),
-                        expenseColor: RecordKind.expense.accent(context),
-                      ),
-                    ),
-                  ),
-                  label('Tu colchón'),
-                  block(_Cushion(stats: stats)),
                   if (stats.undated > 0)
                     Padding(
                       padding: const EdgeInsets.only(top: 16),

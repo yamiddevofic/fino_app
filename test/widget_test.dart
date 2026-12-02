@@ -607,4 +607,34 @@ void main() {
       isTrue,
     );
   });
+
+  testWidgets('en pantallas anchas las estadísticas usan dos columnas', (
+    tester,
+  ) async {
+    final now = DateTime.now();
+    await Hive.box<Income>(RecordKind.income.boxName).add(
+      Income(
+        name: 'Pago',
+        amount: 100000,
+        date: DateTime(now.year, now.month, 1),
+      ),
+    );
+    await Hive.box<Expense>(RecordKind.expense.boxName).add(
+      Expense(
+        name: 'Arriendo',
+        amount: 60000,
+        date: DateTime(now.year, now.month, 1),
+        category: 'Vivienda',
+      ),
+    );
+    await pumpApp(tester, size: const Size(1440, 900));
+    await tester.tap(find.byTooltip('Estadísticas'));
+    await settle(tester);
+
+    final categories = tester.getTopLeft(find.text('EN QUÉ SE VA TU DINERO'));
+    final ants = tester.getTopLeft(find.text('GASTOS HORMIGA'));
+    expect(ants.dx, greaterThan(categories.dx + 300));
+    // La segunda columna empieza a la altura del resumen.
+    expect(ants.dy, lessThan(categories.dy));
+  });
 }
