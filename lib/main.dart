@@ -14,7 +14,9 @@ import 'package:fino_app/provider/debts_provider.dart';
 import 'package:fino_app/provider/expenses_provider.dart';
 import 'package:fino_app/provider/incomes_provider.dart';
 import 'package:fino_app/provider/record_provider.dart';
+import 'package:fino_app/provider/budgets.dart';
 import 'package:fino_app/provider/fip_chat.dart';
+import 'package:fino_app/provider/subscriptions.dart';
 import 'package:fino_app/provider/report_service.dart';
 import 'package:fino_app/provider/sync_outbox.dart';
 import 'package:fino_app/provider/sync_service.dart';
@@ -80,6 +82,8 @@ Future<void> openBoxes() async {
   await Hive.openBox<String>(syncOutboxBoxName);
   await Hive.openBox<String>(syncStateBoxName);
   await Hive.openBox<String>(securityBoxName);
+  await Hive.openBox<String>(subscriptionsBoxName);
+  await Hive.openBox<String>(budgetsBoxName);
 }
 
 /// Asigna un UUID a los registros guardados por versiones anteriores, para
@@ -118,6 +122,8 @@ class AppProviders extends StatelessWidget {
       ChangeNotifierProvider(create: (_) => SettingsProvider()),
       ChangeNotifierProvider(create: (_) => CategoryProvider()),
       ChangeNotifierProvider(create: (_) => AppLock()),
+      ChangeNotifierProvider(create: (_) => SubscriptionProvider()),
+      ChangeNotifierProvider(create: (_) => BudgetProvider()),
       if (supabase case final client?)
         Provider<ReportService?>.value(value: ReportService(client)),
       if (fip ?? (supabase == null ? null : FipService(supabase!))
@@ -132,6 +138,10 @@ class AppProviders extends StatelessWidget {
             debts: context.read<RecordProvider<Debt>>(),
             buys: context.read<RecordProvider<Buy>>(),
             categories: context.read<CategoryProvider>(),
+            items: [
+              context.read<SubscriptionProvider>(),
+              context.read<BudgetProvider>(),
+            ],
           )..start(),
         ),
     ],

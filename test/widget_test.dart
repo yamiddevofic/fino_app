@@ -9,8 +9,10 @@ import 'package:fino_app/models/incomes_model.dart';
 import 'package:fino_app/models/record_kind.dart';
 import 'package:fino_app/models/settings_model.dart';
 import 'package:fino_app/provider/app_lock.dart';
+import 'package:fino_app/provider/budgets.dart';
 import 'package:fino_app/provider/category_provider.dart';
 import 'package:fino_app/provider/sync_outbox.dart';
+import 'package:fino_app/provider/subscriptions.dart';
 import 'package:fino_app/provider/sync_service.dart';
 import 'package:fino_app/theme/app_theme.dart';
 import 'package:fino_app/widgets/backup_menu.dart';
@@ -72,6 +74,8 @@ void main() {
     await Hive.openBox<String>(syncOutboxBoxName, bytes: Uint8List(0));
     await Hive.openBox<String>(syncStateBoxName, bytes: Uint8List(0));
     await Hive.openBox<String>(securityBoxName, bytes: Uint8List(0));
+    await Hive.openBox<String>(subscriptionsBoxName, bytes: Uint8List(0));
+    await Hive.openBox<String>(budgetsBoxName, bytes: Uint8List(0));
   });
 
   tearDown(() => Hive.close());
@@ -636,5 +640,85 @@ void main() {
     expect(ants.dx, greaterThan(categories.dx + 300));
     // La segunda columna empieza a la altura del resumen.
     expect(ants.dy, lessThan(categories.dy));
+  });
+
+  testWidgets('agrega una suscripción desde Inicio y registra su pago', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('open-subscriptions')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.byKey(const ValueKey('open-subscriptions')));
+    await settle(tester);
+    expect(find.text('Sin suscripciones'), findsOneWidget);
+
+    await tester.tap(find.text('Agregar suscripción'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextFormField).at(0), '45.000');
+    await tester.enterText(
+      find.byKey(const ValueKey('subscription-name')),
+      'Netflix',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Agregar'));
+    await settle(tester);
+
+    // Se cobra hoy: aparece en próximos cobros.
+    expect(find.text('Próximos cobros'.toUpperCase()), findsOneWidget);
+    expect(find.text('Netflix'), findsOneWidget);
+    expect(find.textContaining(r'$ 45.000'), findsWidgets);
+
+    await tester.tap(find.byTooltip('Registrar pago de Netflix'));
+    await settle(tester);
+    expect(find.textContaining('en Gastos'), findsOneWidget);
+    // Pagada, pasa al mes siguiente.
+    expect(find.text('Próximos cobros'.toUpperCase()), findsNothing);
+    expect(find.text('Netflix'), findsOneWidget);
+
+    tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+    await settle(tester);
+    await tester.tap(navItem('Gastos'));
+    await settle(tester);
+    expect(find.text('Netflix'), findsOneWidget);
+  });
+
+  testWidgets('avisa al pasar el tope de una categoría', (tester) async {
+    await pumpApp(tester);
+
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('open-budgets')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.byKey(const ValueKey('open-budgets')));
+    await settle(tester);
+    await tester.tap(find.text('Agregar tope'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextFormField).at(0), '100.000');
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Comida'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Agregar'));
+    await settle(tester);
+    expect(find.text('Comida'), findsOneWidget);
+    expect(find.text(r'Te quedan $ 100.000'), findsOneWidget);
+
+    tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+    await settle(tester);
+    await tester.tap(navItem('Gastos'));
+    await settle(tester);
+    await tester.tap(find.text('Agregar gasto'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextFormField).at(0), '120.000');
+    await tester.enterText(find.byType(TextFormField).at(1), 'Mercado');
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Comida'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Agregar'));
+    await settle(tester);
+
+    expect(
+      find.text(r'Pasaste el tope de Comida: $ 120.000 de $ 100.000.'),
+      findsOneWidget,
+    );
   });
 }

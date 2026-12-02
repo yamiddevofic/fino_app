@@ -8,9 +8,11 @@ import 'package:fino_app/models/incomes_model.dart';
 import 'package:fino_app/models/record_kind.dart';
 import 'package:fino_app/models/settings_model.dart';
 import 'package:fino_app/provider/app_lock.dart';
+import 'package:fino_app/provider/budgets.dart';
 import 'package:fino_app/provider/category_provider.dart';
 import 'package:fino_app/provider/fip_chat.dart';
 import 'package:fino_app/provider/sync_outbox.dart';
+import 'package:fino_app/provider/subscriptions.dart';
 import 'package:fino_app/provider/sync_service.dart';
 import 'package:fino_app/widgets/fip_chat.dart';
 import 'package:flutter/material.dart';
@@ -66,6 +68,8 @@ void main() {
     await Hive.openBox<String>(syncOutboxBoxName, bytes: Uint8List(0));
     await Hive.openBox<String>(syncStateBoxName, bytes: Uint8List(0));
     await Hive.openBox<String>(securityBoxName, bytes: Uint8List(0));
+    await Hive.openBox<String>(subscriptionsBoxName, bytes: Uint8List(0));
+    await Hive.openBox<String>(budgetsBoxName, bytes: Uint8List(0));
   });
 
   tearDown(() => Hive.close());

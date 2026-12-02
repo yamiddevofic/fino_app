@@ -18,6 +18,7 @@ class SyncOutbox {
 
   static const _record = 'r:';
   static const _category = 'c:';
+  static const _item = 'i:';
 
   Future<void> recordChanged(String id, PendingChange change) =>
       _box.put('$_record$id', change.name);
@@ -30,6 +31,29 @@ class SyncOutbox {
     String name,
     PendingChange change,
   ) => _box.put('$_category${kind.name}:$name', change.name);
+
+  /// Un elemento de `user_items` (suscripción, tope) de tipo [kind].
+  Future<void> itemChanged(String kind, String id, PendingChange change) =>
+      _box.put('$_item$kind:$id', change.name);
+
+  /// Elementos pendientes: tipo, id y tipo de cambio.
+  List<(String, String, PendingChange)> get items => [
+    for (final MapEntry(:key, :value) in _box.toMap().entries)
+      if ((key as String).startsWith(_item))
+        if (key.substring(_item.length).split(':') case [
+          final kind,
+          ...final rest,
+        ])
+          (kind, rest.join(':'), PendingChange.values.byName(value)),
+  ];
+
+  bool hasItem(String kind, String id) => _box.containsKey('$_item$kind:$id');
+
+  Future<void> clearItems(List<(String, String, PendingChange)> uploaded) =>
+      _box.deleteAll([
+        for (final (kind, id, change) in uploaded)
+          if (_box.get('$_item$kind:$id') == change.name) '$_item$kind:$id',
+      ]);
 
   /// Registros pendientes: UUID y tipo de cambio.
   Map<String, PendingChange> get records => {

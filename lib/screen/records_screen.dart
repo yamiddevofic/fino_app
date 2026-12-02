@@ -1,10 +1,13 @@
 import 'package:fino_app/models/expenses_model.dart';
 import 'package:fino_app/models/finance_record.dart';
 import 'package:fino_app/models/record_kind.dart';
+import 'package:fino_app/models/budget.dart';
+import 'package:fino_app/provider/budgets.dart';
 import 'package:fino_app/provider/record_provider.dart';
 import 'package:fino_app/provider/settlement.dart';
 import 'package:fino_app/theme/app_theme.dart';
 import 'package:fino_app/utils/amount.dart';
+import 'package:fino_app/screen/budgets_screen.dart';
 import 'package:fino_app/widgets/charts.dart';
 import 'package:fino_app/widgets/common.dart';
 import 'package:fino_app/widgets/price_dialog.dart';
@@ -52,7 +55,34 @@ class _RecordsScreenState<T extends FinanceRecord>
       kind: kind,
       builder: provider.builder,
     );
-    if (record != null) await provider.add(record);
+    if (record == null) return;
+    await provider.add(record);
+    if (record is Expense && mounted) _warnBudget(record);
+  }
+
+  /// Avisa si el gasto [record] dejó su categoría cerca o por encima del
+  /// tope del mes.
+  void _warnBudget(Expense record) {
+    final date = record.date ?? DateTime.now();
+    final now = DateTime.now();
+    if (date.year != now.year || date.month != now.month) return;
+    final status = context.read<BudgetProvider>().statusOf(
+      record.category,
+      context.read<RecordProvider<Expense>>().records,
+    );
+    if (status == null || status.level == BudgetLevel.ok) return;
+    final over = status.level == BudgetLevel.over;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          over
+              ? 'Pasaste el tope de ${status.budget.category}: '
+                    '${formatCop(status.spent)} de ${formatCop(status.budget.limit)}.'
+              : 'Llevas el ${(status.ratio * 100).round()} % del tope de '
+                    '${status.budget.category}. ${budgetLeftText(status)}.',
+        ),
+      ),
+    );
   }
 
   Future<void> _edit(T original) async {

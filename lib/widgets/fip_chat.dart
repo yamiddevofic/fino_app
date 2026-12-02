@@ -4,14 +4,17 @@ import 'package:fino_app/models/buys_model.dart';
 import 'package:fino_app/models/debts_model.dart';
 import 'package:fino_app/models/expenses_model.dart';
 import 'package:fino_app/models/incomes_model.dart';
+import 'package:fino_app/provider/budgets.dart';
 import 'package:fino_app/provider/fip_chat.dart';
 import 'package:fino_app/provider/record_provider.dart';
 import 'package:fino_app/provider/stats.dart';
+import 'package:fino_app/provider/subscriptions.dart';
 import 'package:fino_app/theme/app_theme.dart';
 import 'package:fino_app/widgets/common.dart';
 import 'package:fino_app/widgets/fip_avatar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 /// Resumen de las estadísticas que ve Fip: el mes en curso, los últimos 3 y
@@ -28,10 +31,32 @@ Map<String, Object?> fipContext(BuildContext context) {
     buys: buys,
     period: p,
   ).toReportJson();
+  final subscriptions = context.read<SubscriptionProvider>();
+  final budgets = context.read<BudgetProvider>().status(expenses);
   return {
     'mes_en_curso': period(StatsPeriod.month),
     'ultimos_3_meses': period(StatsPeriod.quarter),
     'ultimos_12_meses': period(StatsPeriod.year),
+    'suscripciones': {
+      'costo_mensual': subscriptions.monthlyTotal.round(),
+      'activas': [
+        for (final s in subscriptions.active)
+          {
+            'nombre': s.name,
+            'monto': s.amount.round(),
+            'cada': s.cycle.per,
+            'proximo_cobro': DateFormat('yyyy-MM-dd').format(s.nextCharge),
+          },
+      ],
+    },
+    'topes_del_mes': [
+      for (final b in budgets)
+        {
+          'categoria': b.budget.category,
+          'tope': b.budget.limit.round(),
+          'gastado': b.spent.round(),
+        },
+    ],
   };
 }
 
@@ -91,6 +116,7 @@ Future<void> openFipChat(BuildContext context) {
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: Colors.transparent,
+    showDragHandle: false,
     builder: (context) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: const FractionallySizedBox(

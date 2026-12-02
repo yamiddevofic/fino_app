@@ -7,6 +7,7 @@ import 'package:fino_app/models/finance_record.dart';
 import 'package:fino_app/models/incomes_model.dart';
 import 'package:fino_app/models/record_kind.dart';
 import 'package:fino_app/provider/category_provider.dart';
+import 'package:fino_app/provider/item_store.dart';
 import 'package:fino_app/provider/record_provider.dart';
 import 'package:fino_app/provider/sync_outbox.dart';
 import 'package:flutter/foundation.dart';
@@ -33,6 +34,7 @@ class SyncService with ChangeNotifier {
     required this.debts,
     required this.buys,
     required this.categories,
+    this.items = const [],
   }) : _outbox = SyncOutbox(),
        _state = Hive.box<String>(syncStateBoxName);
 
@@ -42,6 +44,9 @@ class SyncService with ChangeNotifier {
   final RecordProvider<Debt> debts;
   final RecordProvider<Buy> buys;
   final CategoryProvider categories;
+
+  /// Suscripciones y topes: se sincronizan con la tabla `user_items`.
+  final List<ItemStore<Object?>> items;
 
   final SyncOutbox _outbox;
   final Box<String> _state;
@@ -127,8 +132,10 @@ class SyncService with ChangeNotifier {
       if (_state.get('user') != user.id) await _startAccount(user.id);
       await _pushRecords(user.id);
       await _pushCategories(user.id);
+      await _pushItems(user.id);
       await _pullRecords();
       await _pullCategories();
+      await _pullItems();
       await _state.put('lastSync', DateTime.now().toUtc().toIso8601String());
       _status = SyncStatus.synced;
       _error = null;
@@ -165,7 +172,14 @@ class SyncService with ChangeNotifier {
       ], PendingChange.upsert);
     }
     await categories.markAllPending();
-    await _state.deleteAll(['recordsCursor', 'categoriesCursor']);
+    for (final store in items) {
+      await store.markAllPending();
+    }
+    await _state.deleteAll([
+      'recordsCursor',
+      'categoriesCursor',
+      'itemsCursor',
+    ]);
     await _state.put('user', userId);
   }
 
@@ -246,6 +260,32 @@ class SyncService with ChangeNotifier {
         .from('categories')
         .upsert(rows, onConflict: 'user_id,kind,name');
     await _outbox.clearCategories(pending);
+  }
+
+  Future<void> _pushItems(String userId) async {
+    final pending = _outbox.items;
+    if (pending.isEmpty) return;
+    final stores = {for (final s in items) s.kind: s};
+    final now = DateTime.now().toUtc().toIso8601String();
+    final rows = [
+      for (final (kind, id, change) in pending)
+        if (stores[kind] case final store?)
+          if (change == PendingChange.upsert ? store.dataOf(id) : null
+              case final data)
+            {
+              'user_id': userId,
+              'kind': kind,
+              'id': id,
+              'data': data ?? const <String, Object?>{},
+              'deleted_at': data == null ? now : null,
+            },
+    ];
+    if (rows.isNotEmpty) {
+      await client
+          .from('user_items')
+          .upsert(rows, onConflict: 'user_id,kind,id');
+    }
+    await _outbox.clearItems(pending);
   }
 
   /// Baja en páginas todo lo que cambió desde [cursorKey] y devuelve las
@@ -338,6 +378,24 @@ class SyncService with ChangeNotifier {
     }
     await categories.applyRemote(remote);
     await _saveCursor('categoriesCursor', rows);
+  }
+
+  Future<void> _pullItems() async {
+    final rows = await _changesSince('user_items', 'itemsCursor');
+    if (rows.isEmpty) return;
+    final changes = <String, Map<String, Map<String, dynamic>?>>{};
+    for (final row in rows) {
+      final kind = row['kind'] as String, id = row['id'] as String;
+      // Un cambio local todavía sin subir gana sobre el remoto.
+      if (_outbox.hasItem(kind, id)) continue;
+      changes.putIfAbsent(kind, () => {})[id] = row['deleted_at'] != null
+          ? null
+          : (row['data'] as Map).cast<String, dynamic>();
+    }
+    for (final store in items) {
+      await store.applyRemote(changes[store.kind] ?? const {});
+    }
+    await _saveCursor('itemsCursor', rows);
   }
 
   /// Cierra la sesión. Los datos se quedan en el dispositivo.

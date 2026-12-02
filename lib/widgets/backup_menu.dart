@@ -6,7 +6,9 @@ import 'package:fino_app/models/debts_model.dart';
 import 'package:fino_app/models/expenses_model.dart';
 import 'package:fino_app/models/incomes_model.dart';
 import 'package:fino_app/provider/backup.dart';
+import 'package:fino_app/provider/budgets.dart';
 import 'package:fino_app/provider/category_provider.dart';
+import 'package:fino_app/provider/subscriptions.dart';
 import 'package:fino_app/provider/record_provider.dart';
 import 'package:fino_app/theme/app_theme.dart';
 import 'package:flutter/foundation.dart';
@@ -52,6 +54,10 @@ class BackupMenuButton extends StatelessWidget {
     debts: context.read<RecordProvider<Debt>>(),
     buys: context.read<RecordProvider<Buy>>(),
     categories: context.read<CategoryProvider>(),
+    items: [
+      context.read<SubscriptionProvider>(),
+      context.read<BudgetProvider>(),
+    ],
   );
 
   Future<void> _export(BuildContext context) async {

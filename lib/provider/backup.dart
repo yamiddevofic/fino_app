@@ -7,6 +7,7 @@ import 'package:fino_app/models/finance_record.dart';
 import 'package:fino_app/models/incomes_model.dart';
 import 'package:fino_app/models/record_kind.dart';
 import 'package:fino_app/provider/category_provider.dart';
+import 'package:fino_app/provider/item_store.dart';
 import 'package:fino_app/provider/record_provider.dart';
 
 /// Identifica un archivo de respaldo de Fino y la versión de su formato.
@@ -31,6 +32,7 @@ class Backup {
     required this.debts,
     required this.buys,
     required this.categories,
+    this.items,
     this.exportedAt,
   });
 
@@ -41,6 +43,10 @@ class Backup {
 
   /// Categorías creadas por el usuario en cada sección.
   final Map<RecordKind, List<String>> categories;
+
+  /// Suscripciones y topes por tipo, id y JSON. `null` en respaldos
+  /// anteriores a estos módulos: al restaurar se conservan los actuales.
+  final Map<String, Map<String, Map<String, dynamic>>>? items;
   final DateTime? exportedAt;
 
   int get recordCount =>
@@ -58,6 +64,7 @@ class BackupSources {
     required this.debts,
     required this.buys,
     required this.categories,
+    this.items = const [],
   });
 
   final RecordProvider<Income> incomes;
@@ -65,6 +72,9 @@ class BackupSources {
   final RecordProvider<Debt> debts;
   final RecordProvider<Buy> buys;
   final CategoryProvider categories;
+
+  /// Suscripciones y topes.
+  final List<ItemStore<Object?>> items;
 
   int get recordCount =>
       incomes.entries.length +
@@ -102,6 +112,10 @@ class BackupSources {
         for (final kind in RecordKind.values)
           kind.name: categories.custom(kind),
       },
+      'items': {
+        for (final store in items)
+          store.kind: {for (final id in store.items.keys) id: store.dataOf(id)},
+      },
       'records': {
         RecordKind.income.name: section(incomes),
         RecordKind.expense.name: section(expenses),
@@ -118,6 +132,11 @@ class BackupSources {
     await debts.replaceAll(backup.debts);
     await buys.replaceAll(backup.buys);
     await categories.replaceAll(backup.categories);
+    if (backup.items case final saved?) {
+      for (final store in items) {
+        await store.replaceAll(saved[store.kind] ?? const {});
+      }
+    }
   }
 }
 
@@ -264,6 +283,10 @@ extension BackupMerge on BackupSources {
     await addLinked(debts, freshDebts);
     await addLinked(buys, freshBuys);
 
+    for (final store in items) {
+      added += await store.addAll(backup.items?[store.kind] ?? const {});
+    }
+
     return MergeResult(
       added: added,
       skipped: skipped,
@@ -303,11 +326,25 @@ Backup parseBackup(String source) {
     debts: _parseSection(records, RecordKind.debt, Debt.new, expenses),
     buys: _parseSection(records, RecordKind.buy, Buy.new, expenses),
     categories: _parseCategories(json['categories']),
+    items: _parseItems(json['items']),
     exportedAt: switch (json['exportedAt']) {
       final String s => DateTime.tryParse(s),
       _ => null,
     },
   );
+}
+
+/// Elementos por tipo e id; los que no son objetos se omiten.
+Map<String, Map<String, Map<String, dynamic>>>? _parseItems(Object? json) {
+  if (json is! Map<String, Object?>) return null;
+  return {
+    for (final MapEntry(key: kind, value: byId) in json.entries)
+      if (byId is Map<String, Object?>)
+        kind: {
+          for (final MapEntry(key: id, value: data) in byId.entries)
+            if (data is Map<String, dynamic>) id: data,
+        },
+  };
 }
 
 final _uuid = RegExp(
