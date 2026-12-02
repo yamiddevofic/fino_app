@@ -6,6 +6,27 @@ import 'package:hive/hive.dart';
 const categoriesBoxName = 'categoriesBox';
 const maxCategoryLength = 24;
 
+const _accents = {
+  'á': 'a',
+  'é': 'e',
+  'í': 'i',
+  'ó': 'o',
+  'ú': 'u',
+  'ü': 'u',
+  'à': 'a',
+  'è': 'e',
+  'ì': 'i',
+  'ò': 'o',
+  'ù': 'u',
+};
+
+/// Forma de comparar nombres de categoría: sin mayúsculas, tildes ni
+/// espacios sobrantes, para que "Donacion" y "Donación" sean la misma.
+String categoryKey(String name) => [
+  for (final char in name.trim().toLowerCase().split(''))
+    _accents[char] ?? char,
+].join().replaceAll(RegExp(r'\s+'), ' ');
+
 /// Categorías de cada sección: las predefinidas de [RecordKind] más las que
 /// crea el usuario, guardadas como una lista de textos por sección.
 class CategoryProvider with ChangeNotifier {
@@ -38,6 +59,28 @@ class CategoryProvider with ChangeNotifier {
 
   bool isCustom(RecordKind kind, String name) => custom(kind).contains(name);
 
+  /// Nombre exacto de la categoría de [kind] equivalente a [name], o `null`
+  /// si no existe.
+  String? find(RecordKind kind, String name) {
+    final key = categoryKey(name);
+    for (final c in all(kind)) {
+      if (categoryKey(c) == key) return c;
+    }
+    return null;
+  }
+
+  /// Cambia el nombre de una categoría propia conservando su posición.
+  Future<void> rename(RecordKind kind, String from, String to) async {
+    final names = [...custom(kind)];
+    final index = names.indexOf(from);
+    if (index < 0) return;
+    names[index] = to.trim();
+    await _box.put(kind.name, names);
+    await _mark(kind, [from], PendingChange.delete);
+    await _mark(kind, [to.trim()], PendingChange.upsert);
+    notifyListeners();
+  }
+
   /// Mensaje de error para un nombre nuevo, o `null` si es válido.
   String? validate(RecordKind kind, String name) {
     final trimmed = name.trim();
@@ -45,8 +88,7 @@ class CategoryProvider with ChangeNotifier {
     if (trimmed.length > maxCategoryLength) {
       return 'Máximo $maxCategoryLength caracteres';
     }
-    final lower = trimmed.toLowerCase();
-    if (all(kind).any((c) => c.toLowerCase() == lower)) {
+    if (find(kind, trimmed) != null) {
       return 'Esa categoría ya existe';
     }
     return null;
@@ -84,12 +126,12 @@ class CategoryProvider with ChangeNotifier {
     var added = 0;
     for (final MapEntry(key: kind, value: names) in categories.entries) {
       final current = custom(kind);
-      final taken = {for (final c in all(kind)) c.toLowerCase()};
+      final taken = {for (final c in all(kind)) categoryKey(c)};
       final fresh = [
         for (final name in names.map((n) => n.trim()))
           if (name.isNotEmpty &&
               name.length <= maxCategoryLength &&
-              taken.add(name.toLowerCase()))
+              taken.add(categoryKey(name)))
             name,
       ];
       if (fresh.isEmpty) continue;

@@ -81,8 +81,9 @@ String newRecordId() {
       '${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
 }
 
-/// Copia [record] cambiando solo los valores indicados. [expenseKey] acepta
-/// `null` para quitar el enlace con el gasto. La copia conserva el [id], de
+/// Copia [record] cambiando solo los valores indicados. [expenseKey] y
+/// [category] aceptan `null` para quitar el enlace con el gasto o la
+/// categoría. La copia conserva el [id], de
 /// modo que sigue siendo el mismo registro al sincronizar.
 T copyRecord<T extends FinanceRecord>(
   RecordBuilder<T> builder,
@@ -91,12 +92,13 @@ T copyRecord<T extends FinanceRecord>(
   bool? done,
   bool? pricePending,
   Object? expenseKey = _keep,
+  Object? category = _keep,
   String? id,
 }) => builder(
   name: record.name,
   amount: amount ?? record.amount,
   date: record.date,
-  category: record.category,
+  category: identical(category, _keep) ? record.category : category as String?,
   note: record.note,
   done: done ?? record.done,
   pricePending: pricePending ?? record.pricePending,

@@ -142,6 +142,30 @@ class RecordProvider<T extends FinanceRecord> with ChangeNotifier {
     return copy;
   }
 
+  /// Cuántos registros usan cada categoría (`null` es sin categoría).
+  Map<String?, int> get categoryCounts {
+    final counts = <String?, int>{};
+    for (final r in _box.values) {
+      counts.update(r.category, (n) => n + 1, ifAbsent: () => 1);
+    }
+    return counts;
+  }
+
+  /// Pasa a [to] todos los registros con la categoría [from] y devuelve
+  /// cuántos cambiaron.
+  Future<int> recategorize(String from, String to) async {
+    final changed = {
+      for (final MapEntry(:key, :value) in entries.entries)
+        if (value.category == from)
+          key: _withId(copyRecord(builder, value, category: to)),
+    };
+    if (changed.isEmpty) return 0;
+    await _box.putAll(changed);
+    await _changed(changed.values);
+    _reload();
+    return changed.length;
+  }
+
   /// Asigna un UUID a los registros de versiones anteriores que no lo
   /// tienen y los deja pendientes de subir.
   Future<void> ensureIds() async {

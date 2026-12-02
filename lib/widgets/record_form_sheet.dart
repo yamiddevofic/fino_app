@@ -1,6 +1,7 @@
 import 'package:fino_app/models/finance_record.dart';
 import 'package:fino_app/models/record_kind.dart';
 import 'package:fino_app/provider/category_provider.dart';
+import 'package:fino_app/screen/categories_screen.dart';
 import 'package:fino_app/theme/app_theme.dart';
 import 'package:fino_app/utils/amount.dart';
 import 'package:flutter/material.dart';
@@ -73,6 +74,20 @@ class _RecordFormState<T extends FinanceRecord> extends State<_RecordForm<T>> {
     if (name == null) return;
     await categories.add(widget.kind, name);
     setState(() => _category = name.trim());
+  }
+
+  Future<void> _organizeCategories() async {
+    final categories = context.read<CategoryProvider>();
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => CategoriesScreen<T>(kind: widget.kind),
+      ),
+    );
+    // La categoría elegida pudo renombrarse o fusionarse con otra.
+    final selected = _category;
+    if (selected != null && mounted) {
+      setState(() => _category = categories.find(widget.kind, selected));
+    }
   }
 
   Future<void> _removeCategory(String name) async {
@@ -219,8 +234,23 @@ class _RecordFormState<T extends FinanceRecord> extends State<_RecordForm<T>> {
                     : null,
               ),
               const SizedBox(height: 20),
-              Text('Categoría', style: textTheme.labelMedium),
-              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text('Categoría', style: textTheme.labelMedium),
+                  ),
+                  TextButton.icon(
+                    onPressed: _organizeCategories,
+                    icon: const Icon(Icons.tune_rounded, size: 18),
+                    label: const Text('Organizar'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: accent,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
