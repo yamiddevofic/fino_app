@@ -1,0 +1,19 @@
+# Fino en https://fino.yamid.dev con Cloudflare Tunnel.
+# Uso: copia .env.example a .env, pon el token del túnel y ejecuta
+#   docker compose up -d --build
+services:
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    # Sin puertos publicados: solo cloudflared llega a este servicio.
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.11.2
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?Falta CLOUDFLARE_TUNNEL_TOKEN en deploy/.env}
+    depends_on:
+      - web
+    restart: unless-stopped

@@ -507,4 +507,38 @@ void main() {
       'Suscripciones',
     );
   });
+
+  testWidgets('las estadísticas resumen el mes y dan alertas', (tester) async {
+    final now = DateTime.now();
+    await Hive.box<Income>(RecordKind.income.boxName).add(
+      Income(
+        name: 'Pago',
+        amount: 100000,
+        date: DateTime(now.year, now.month, 1),
+      ),
+    );
+    await Hive.box<Expense>(RecordKind.expense.boxName).add(
+      Expense(
+        name: 'Arriendo',
+        amount: 150000,
+        date: DateTime(now.year, now.month, 1),
+        category: 'Vivienda',
+      ),
+    );
+    await pumpApp(tester);
+    await tester.tap(find.byTooltip('Estadísticas'));
+    await settle(tester);
+
+    expect(find.text('PARA TOMAR DECISIONES'), findsOneWidget);
+    expect(
+      find.textContaining('Gastaste \$ 50.000 más de lo que ganaste'),
+      findsOneWidget,
+    );
+    expect(find.text('EN QUÉ SE VA TU DINERO'), findsOneWidget);
+    expect(find.text('Vivienda · 100 %'), findsOneWidget);
+
+    await tester.tap(find.text('Año'));
+    await settle(tester);
+    expect(find.text('PARA TOMAR DECISIONES'), findsOneWidget);
+  });
 }

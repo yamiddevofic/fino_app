@@ -38,6 +38,12 @@ class _StatsScreenState extends State<StatsScreen> {
 
     var section = 0;
     Widget block(Widget child) => FadeSlideIn(index: section++, child: child);
+    Widget label(String text) => block(
+      Padding(
+        padding: const EdgeInsets.only(top: 24),
+        child: SectionLabel(text),
+      ),
+    );
 
     return Scaffold(
       appBar: AppBar(title: const Text('Estadísticas')),
@@ -75,7 +81,7 @@ class _StatsScreenState extends State<StatsScreen> {
                   block(_Summary(stats: stats)),
                   if (stats.insights case final insights
                       when insights.isNotEmpty) ...[
-                    block(const SectionLabel('Para tomar decisiones')),
+                    label('Para tomar decisiones'),
                     block(_Insights(insights: insights)),
                   ],
                   ReportCard(
@@ -88,18 +94,18 @@ class _StatsScreenState extends State<StatsScreen> {
                     ).toReportJson(),
                   ),
                   if (stats.categories.isNotEmpty) ...[
-                    block(const SectionLabel('En qué se va tu dinero')),
+                    label('En qué se va tu dinero'),
                     block(_Categories(stats: stats)),
                   ],
-                  block(const SectionLabel('Gastos hormiga')),
+                  label('Gastos hormiga'),
                   block(_AntExpenses(stats: stats)),
                   if (stats.recurring.isNotEmpty) ...[
-                    block(const SectionLabel('Se repiten cada mes')),
+                    label('Se repiten cada mes'),
                     block(_Recurring(stats: stats)),
                   ],
-                  block(const SectionLabel('Tu semana')),
+                  label('Tu semana'),
                   block(_Weekdays(stats: stats)),
-                  block(const SectionLabel('Últimos 6 meses')),
+                  label('Últimos 6 meses'),
                   block(
                     SectionCard(
                       child: MonthlyBars(
@@ -109,7 +115,7 @@ class _StatsScreenState extends State<StatsScreen> {
                       ),
                     ),
                   ),
-                  block(const SectionLabel('Tu colchón')),
+                  label('Tu colchón'),
                   block(_Cushion(stats: stats)),
                   if (stats.undated > 0)
                     Padding(

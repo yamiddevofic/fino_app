@@ -9,7 +9,7 @@ import 'package:intl/intl.dart';
 
 /// Período que se analiza, siempre terminando en el mes actual.
 enum StatsPeriod {
-  month(1, 'Este mes'),
+  month(1, 'Mes'),
   quarter(3, '3 meses'),
   half(6, '6 meses'),
   year(12, 'Año');

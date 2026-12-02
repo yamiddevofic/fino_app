@@ -89,6 +89,10 @@ assets/                # Ilustraciones SVG, tipografía Poppins y fuente
 | `syncState` | Cuenta y cursores de la sincronización | — |
 | `securityBox` | Hash del PIN | — |
 
+### Versión web
+
+La carpeta `deploy/` publica Fino en https://fino.yamid.dev con nginx y Cloudflare Tunnel; los pasos están en `deploy/README.md`.
+
 ### Supabase
 
 El informe con IA lo genera la función `supabase/functions/monthly-report`, que guarda cada informe en la tabla `ai_reports`. Necesita el secreto `OPENROUTER_API_KEY` (y, opcional, `OPENROUTER_MODEL`; por defecto `google/gemini-2.5-flash`) en Supabase → Edge Functions → Secrets.
