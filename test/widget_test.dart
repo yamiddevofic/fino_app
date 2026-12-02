@@ -76,9 +76,12 @@ void main() {
 
   tearDown(() => Hive.close());
 
-  Future<void> pumpApp(WidgetTester tester) async {
+  Future<void> pumpApp(
+    WidgetTester tester, {
     // Tamaño de un teléfono típico.
-    tester.view.physicalSize = const Size(390 * 3, 844 * 3);
+    Size size = const Size(390, 844),
+  }) async {
+    tester.view.physicalSize = size * 3;
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(const AppProviders(child: FinoApp()));
@@ -496,6 +499,47 @@ void main() {
     expect(
       Hive.box<Expense>(RecordKind.expense.boxName).values.single.category,
       'Suscripciones',
+    );
+  });
+
+  testWidgets('en pantallas anchas navega con un riel lateral', (tester) async {
+    final expenses = Hive.box<Expense>(RecordKind.expense.boxName);
+    await expenses.add(
+      Expense(name: 'Mercado', amount: 80000, category: 'Comida'),
+    );
+    await expenses.add(
+      Expense(name: 'Bus', amount: 20000, category: 'Transporte'),
+    );
+    await pumpApp(tester, size: const Size(1440, 900));
+
+    expect(find.byType(NavigationBar), findsNothing);
+    final rail = find.byType(NavigationRail);
+    expect(rail, findsOneWidget);
+    expect(tester.widget<NavigationRail>(rail).extended, isTrue);
+    // Inicio reparte sus secciones en dos columnas.
+    expect(
+      tester.getTopLeft(find.text('ÚLTIMOS 6 MESES')).dx,
+      greaterThan(tester.getTopLeft(find.text('DESGLOSE')).dx + 300),
+    );
+
+    await tester.tap(find.descendant(of: rail, matching: find.text('Gastos')));
+    await settle(tester);
+    expect(find.text('POR CATEGORÍA'), findsOneWidget);
+    expect(find.text('Mercado'), findsOneWidget);
+    expect(find.text('Bus'), findsOneWidget);
+
+    // El filtro sigue activo al volver a una ventana estrecha.
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Sin fecha'));
+    await settle(tester);
+    tester.view.physicalSize = const Size(390, 844) * 3;
+    await settle(tester);
+    expect(find.byType(NavigationRail), findsNothing);
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(
+      tester
+          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Sin fecha'))
+          .selected,
+      isTrue,
     );
   });
 }

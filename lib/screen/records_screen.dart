@@ -155,124 +155,172 @@ class _RecordsScreenState<T extends FinanceRecord>
     // así que su alto llega aquí como relleno inferior.
     final bottomInset = MediaQuery.paddingOf(context).bottom;
 
-    return Stack(
-      children: [
-        CustomScrollView(
-          slivers: [
-            SliverToBoxAdapter(
-              child: ContentWidth(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-                  child: FadeSlideIn(
-                    child: WaveCard(
-                      accent: accent,
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  _month == null
-                                      ? totalLabel
-                                      : _month == _noDate
-                                      ? '$totalLabel · sin fecha'
-                                      : '$totalLabel · ${monthLabel.format(_month!)}',
-                                  style: textTheme.labelMedium,
-                                ),
-                                const SizedBox(height: 6),
-                                FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  alignment: Alignment.centerLeft,
-                                  child: AnimatedAmount(
-                                    value: total,
-                                    style: textTheme.headlineMedium?.copyWith(
-                                      color: accent,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  _countLabel(visible),
-                                  style: textTheme.bodySmall?.copyWith(
-                                    color: tokens.textMuted,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          AccentIcon(icon: kind.icon, color: accent, size: 52),
-                        ],
-                      ),
+    final wide = isWideLayout(context);
+
+    final summary = FadeSlideIn(
+      child: WaveCard(
+        accent: accent,
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _month == null
+                        ? totalLabel
+                        : _month == _noDate
+                        ? '$totalLabel · sin fecha'
+                        : '$totalLabel · ${monthLabel.format(_month!)}',
+                    style: textTheme.labelMedium,
+                  ),
+                  const SizedBox(height: 6),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: AnimatedAmount(
+                      value: total,
+                      style: textTheme.headlineMedium?.copyWith(color: accent),
                     ),
                   ),
-                ),
+                  const SizedBox(height: 4),
+                  Text(
+                    _countLabel(visible),
+                    style: textTheme.bodySmall?.copyWith(
+                      color: tokens.textMuted,
+                    ),
+                  ),
+                ],
               ),
             ),
-            if (months.isNotEmpty || hasUndated)
-              SliverToBoxAdapter(
-                child: ContentWidth(
-                  child: SizedBox(
-                    height: 56,
-                    child: ListView(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+            AccentIcon(icon: kind.icon, color: accent, size: 52),
+          ],
+        ),
+      ),
+    );
+
+    final hasFilters = months.isNotEmpty || hasUndated;
+    final chips = [
+      _filterChip('Todo', null, accent),
+      for (final m in months)
+        _filterChip(
+          _capitalize(
+            DateFormat(
+              m.year == DateTime.now().year ? 'MMMM' : 'MMM y',
+              'es',
+            ).format(m),
+          ),
+          m,
+          accent,
+        ),
+      if (hasUndated) _filterChip('Sin fecha', _noDate, accent),
+    ];
+
+    final list = visible.isEmpty
+        ? EmptyState(
+            color: accent,
+            title: 'Aún no hay ${kind.title.toLowerCase()}',
+            message:
+                'Toca "Agregar ${kind.singular}" para registrar el primero.',
+          )
+        : SectionCard(
+            padding: EdgeInsets.zero,
+            child: Column(
+              children: [
+                for (var i = 0; i < visible.length; i++) ...[
+                  if (i > 0) const Divider(indent: 70, height: 1),
+                  FadeSlideIn(
+                    key: ObjectKey(visible[i]),
+                    index: i,
+                    child: _dismissible(visible[i]),
+                  ),
+                ],
+              ],
+            ),
+          );
+
+    final List<Widget> slivers;
+    if (wide) {
+      // Dos columnas: el resumen, el filtro y el reparto por categoría a la
+      // izquierda; la lista completa a la derecha.
+      final byCategory = _categoryTotals(visible);
+      slivers = [
+        SliverToBoxAdapter(
+          child: ContentWidth(
+            maxWidth: wideContentMaxWidth,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(32, 8, 32, bottomInset + 96),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 380,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _filterChip('Todo', null, accent),
-                        for (final m in months)
-                          _filterChip(
-                            _capitalize(
-                              DateFormat(
-                                m.year == DateTime.now().year
-                                    ? 'MMMM'
-                                    : 'MMM y',
-                                'es',
-                              ).format(m),
-                            ),
-                            m,
-                            accent,
-                          ),
-                        if (hasUndated)
-                          _filterChip('Sin fecha', _noDate, accent),
+                        summary,
+                        if (hasFilters) ...[
+                          const SizedBox(height: 24),
+                          const SectionLabel('Mes'),
+                          Wrap(runSpacing: 8, children: chips),
+                        ],
+                        // Sin categorías el reparto no aporta nada.
+                        if (byCategory.any((e) => e.$1 != null)) ...[
+                          const SizedBox(height: 24),
+                          const SectionLabel('Por categoría'),
+                          _CategoryBreakdown(kind: kind, totals: byCategory),
+                        ],
                       ],
                     ),
                   ),
-                ),
+                  const SizedBox(width: 24),
+                  Expanded(child: list),
+                ],
               ),
-            SliverToBoxAdapter(
-              child: ContentWidth(
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(20, 12, 20, bottomInset + 96),
-                  child: visible.isEmpty
-                      ? EmptyState(
-                          color: accent,
-                          title: 'Aún no hay ${kind.title.toLowerCase()}',
-                          message:
-                              'Toca "Agregar ${kind.singular}" para registrar el primero.',
-                        )
-                      : SectionCard(
-                          padding: EdgeInsets.zero,
-                          child: Column(
-                            children: [
-                              for (var i = 0; i < visible.length; i++) ...[
-                                if (i > 0) const Divider(indent: 70, height: 1),
-                                FadeSlideIn(
-                                  key: ObjectKey(visible[i]),
-                                  index: i,
-                                  child: _dismissible(visible[i]),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
+            ),
+          ),
+        ),
+      ];
+    } else {
+      slivers = [
+        SliverToBoxAdapter(
+          child: ContentWidth(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+              child: summary,
+            ),
+          ),
+        ),
+        if (hasFilters)
+          SliverToBoxAdapter(
+            child: ContentWidth(
+              child: SizedBox(
+                height: 56,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+                  children: chips,
                 ),
               ),
             ),
-          ],
+          ),
+        SliverToBoxAdapter(
+          child: ContentWidth(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(20, 12, 20, bottomInset + 96),
+              child: list,
+            ),
+          ),
         ),
+      ];
+    }
+
+    return Stack(
+      children: [
+        CustomScrollView(slivers: slivers),
         Positioned(
-          right: 20,
-          bottom: bottomInset + 16,
+          right: wide ? 32 : 20,
+          bottom: bottomInset + (wide ? 24 : 16),
           child: FloatingActionButton.extended(
             heroTag: kind.name,
             backgroundColor: accent,
@@ -287,6 +335,20 @@ class _RecordsScreenState<T extends FinanceRecord>
         ),
       ],
     );
+  }
+
+  /// Suma por categoría de los registros visibles, de mayor a menor. En
+  /// deudas y compras solo cuenta lo pendiente, igual que el total.
+  List<(String?, double)> _categoryTotals(List<T> records) {
+    final totals = <String?, double>{};
+    for (final r in records) {
+      if (kind.canMarkDone && r.done) continue;
+      totals[r.category] = (totals[r.category] ?? 0) + r.amount;
+    }
+    return [
+      for (final e in totals.entries)
+        if (e.value > 0) (e.key, e.value),
+    ]..sort((a, b) => b.$2.compareTo(a.$2));
   }
 
   Widget _dismissible(T record) {
@@ -347,3 +409,91 @@ class _RecordsScreenState<T extends FinanceRecord>
 
 String _capitalize(String s) =>
     s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
+
+/// Reparto del total por categoría, con una barra proporcional a la mayor.
+class _CategoryBreakdown extends StatelessWidget {
+  const _CategoryBreakdown({required this.kind, required this.totals});
+
+  final RecordKind kind;
+  final List<(String?, double)> totals;
+
+  /// Categorías que se muestran; el resto se agrupa en "Otras".
+  static const _maxRows = 6;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    final accent = kind.accent(context);
+    final textTheme = Theme.of(context).textTheme;
+
+    final rows = totals.length <= _maxRows
+        ? totals
+        : [
+            ...totals.take(_maxRows - 1),
+            (
+              'Otras',
+              totals.skip(_maxRows - 1).fold<double>(0, (s, e) => s + e.$2),
+            ),
+          ];
+    final max = rows.first.$2;
+
+    return SectionCard(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(
+        children: [
+          for (final (category, amount) in rows)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+              child: Row(
+                children: [
+                  AccentIcon(
+                    icon: kind.iconFor(category),
+                    color: accent,
+                    size: 32,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                category ?? 'Sin categoría',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.bodyMedium,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              formatCop(amount),
+                              style: textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                                fontFeatures: tabularFigures,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: LinearProgressIndicator(
+                            value: max > 0 ? amount / max : 0,
+                            minHeight: 4,
+                            color: accent,
+                            backgroundColor: tokens.surfaceMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}

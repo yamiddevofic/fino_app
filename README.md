@@ -16,7 +16,7 @@
 - **Filtro por mes**: Cada sección muestra el total del mes elegido.
 - **Montos en pesos colombianos**: Acepta `1.500.000`, `1500,50` o `$ 20.000`.
 - **Modo oscuro por defecto**: La app empieza en modo oscuro; puedes cambiar a claro desde la barra superior y la elección se recuerda.
-- **Diseño para móvil**: Navegación inferior, fondo animado sutil e ilustraciones SVG. Las animaciones se desactivan si el sistema pide reducir el movimiento.
+- **Diseño para móvil y escritorio**: En el celular, navegación inferior; en ventanas de 840 px o más (por ejemplo, la versión web en un computador), menú lateral y pantallas a dos columnas: el resumen reparte balance y desglose junto a la gráfica y más movimientos recientes, y cada sección muestra el total, el filtro por mes y el reparto por categoría al lado de la lista. Fondo animado sutil e ilustraciones SVG; las animaciones se desactivan si el sistema pide reducir el movimiento.
 
 ## Hoja de Ruta
 
