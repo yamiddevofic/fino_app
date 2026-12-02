@@ -235,7 +235,9 @@ Cómo escribir cada consejo:
 - "pasos": 2 o 3 acciones concretas que pueda hacer esta semana (qué, cuánto, cuándo).
 - "ahorro_mensual": pesos al mes que podría liberar, calculado con sus cifras y siendo prudente;
   null si el consejo no se puede medir en dinero. No sumes dos veces el mismo ahorro en dos consejos.
-- Si el período tiene varios meses, habla de promedios por mes y de cómo cambió de un mes a otro.
+- Los consejos son obligatorios siempre, sea el período de un mes o de varios.
+- Si el período tiene varios meses, basa los consejos en el promedio por mes y en cómo cambió de
+  un mes a otro; el "ahorro_mensual" sigue siendo por mes.
 - Ordénalos del de mayor impacto al de menor.
 - No recomiendes productos financieros, bancos ni inversiones concretas.
 
@@ -256,6 +258,52 @@ async function askModel(
   period: Period,
   stats: Record<string, unknown>,
 ): Promise<ReportContent> {
+  const messages = [
+    { role: "system", content: SYSTEM_PROMPT },
+    {
+      role: "user",
+      content: `Período del informe: ${periodName(period)} (${period.months} ${
+        period.months === 1 ? "mes" : "meses"
+      }).\nEstadísticas:\n${JSON.stringify(stats)}`,
+    },
+  ];
+  // Si la respuesta no trae consejos (el centro del informe) se pide una
+  // correccion; un informe sin consejos no se guarda.
+  for (let attempt = 1; ; attempt++) {
+    const { text, finish } = await callModel(apiKey, model, messages);
+    let raw: Record<string, unknown> | null = null;
+    try {
+      raw = parseJson(text);
+    } catch {
+      // Se reintenta abajo.
+    }
+    const content = raw ? normalize(raw) : null;
+    if (content && content.consejos.length > 0) return content;
+
+    // Solo los nombres de las claves: nada de las cifras de la persona.
+    console.warn("Respuesta sin consejos", {
+      attempt,
+      finish,
+      keys: raw ? Object.keys(raw) : "sin JSON",
+    });
+    if (attempt >= 2) throw new Error("La IA no devolvió consejos");
+    messages.push(
+      { role: "assistant", content: text },
+      {
+        role: "user",
+        content: "Tu respuesta no trae los consejos o no es un JSON válido. " +
+          "Responde de nuevo SOLO el objeto JSON completo, con la forma exacta " +
+          'pedida y con 3 a 5 elementos en "consejos".',
+      },
+    );
+  }
+}
+
+async function callModel(
+  apiKey: string,
+  model: string,
+  messages: { role: string; content: string }[],
+): Promise<{ text: string; finish: string }> {
   const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
     headers: {
@@ -266,28 +314,31 @@ async function askModel(
     body: JSON.stringify({
       model,
       temperature: 0.4,
-      max_tokens: 3500,
+      max_tokens: 4500,
       response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: SYSTEM_PROMPT },
-        {
-          role: "user",
-          content: `Período del informe: ${periodName(period)} (${period.months} ${
-            period.months === 1 ? "mes" : "meses"
-          }).\nEstadísticas:\n${JSON.stringify(stats)}`,
-        },
-      ],
+      messages,
     }),
   });
   if (!response.ok) {
     throw new Error(`OpenRouter ${response.status}: ${await response.text()}`);
   }
   const data = await response.json();
-  const text: string = data?.choices?.[0]?.message?.content ?? "";
+  return {
+    text: data?.choices?.[0]?.message?.content ?? "",
+    finish: data?.choices?.[0]?.finish_reason ?? "",
+  };
+}
+
+/// El objeto JSON de la respuesta, aunque venga con texto alrededor.
+function parseJson(text: string): Record<string, unknown> {
   const start = text.indexOf("{");
   const end = text.lastIndexOf("}");
-  if (start < 0 || end < start) throw new Error(`Respuesta sin JSON: ${text}`);
-  return normalize(JSON.parse(text.slice(start, end + 1)));
+  if (start < 0 || end < start) throw new Error("Respuesta sin JSON");
+  const value = JSON.parse(text.slice(start, end + 1));
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Respuesta sin objeto JSON");
+  }
+  return value;
 }
 
 function str(v: unknown, fallback = ""): string {
@@ -298,8 +349,32 @@ function strs(v: unknown, max: number): string[] {
   return Array.isArray(v) ? v.map((x) => str(x)).filter(Boolean).slice(0, max) : [];
 }
 
+/// Si la IA envolvio el informe en otra clave ({"informe": {...}}), el
+/// objeto de adentro.
+function unwrap(raw: Record<string, unknown>): Record<string, unknown> {
+  if ("consejos" in raw || "titulo" in raw) return raw;
+  const inner = Object.values(raw).filter(
+    (v) => v && typeof v === "object" && !Array.isArray(v),
+  ) as Record<string, unknown>[];
+  return inner.length === 1 ? inner[0] : raw;
+}
+
+/// Los consejos, aunque vengan con otro nombre o con los campos del formato
+/// anterior (accion, impacto).
+function rawConsejos(raw: Record<string, unknown>): Record<string, unknown>[] {
+  const list = [raw.consejos, raw.consejos_personalizados, raw.recomendaciones]
+    .find((v) => Array.isArray(v) && v.length > 0) as unknown[] | undefined;
+  return (list ?? [])
+    .filter((r) => r && typeof r === "object")
+    .map((r) => {
+      const c = r as Record<string, unknown>;
+      return { ...c, titulo: c.titulo ?? c.accion, por_que: c.por_que ?? c.impacto };
+    });
+}
+
 /// La IA puede devolver campos de más, de menos o con otro tipo.
-function normalize(raw: Record<string, unknown>): ReportContent {
+function normalize(response: Record<string, unknown>): ReportContent {
+  const raw = unwrap(response);
   const puntaje = Math.round(Number(raw.puntaje));
   return {
     titulo: str(raw.titulo, "Tu informe del mes"),
@@ -312,8 +387,8 @@ function normalize(raw: Record<string, unknown>): ReportContent {
         parrafos: strs(s?.parrafos, 4),
         puntos: strs(s?.puntos, 8),
       })).filter((s) => s.titulo),
-    consejos: (Array.isArray(raw.consejos) ? raw.consejos : []).slice(0, 6)
-      .map((r: Record<string, unknown>) => {
+    consejos: rawConsejos(raw).slice(0, 6)
+      .map((r) => {
         const ahorro = Math.round(Number(r?.ahorro_mensual));
         return {
           titulo: str(r?.titulo),
