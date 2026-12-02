@@ -11,7 +11,9 @@ services:
 
   cloudflared:
     image: cloudflare/cloudflared:2026.11.2
-    command: tunnel --no-autoupdate run
+    # HTTP/2 sobre TCP: en muchas redes domésticas QUIC (UDP) se corta cada
+    # pocos segundos y el sitio responde 502.
+    command: tunnel --no-autoupdate --protocol http2 run
     environment:
       TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?Falta CLOUDFLARE_TUNNEL_TOKEN en deploy/.env}
     depends_on:
