@@ -250,6 +250,28 @@ void main() {
     );
   });
 
+  testWidgets('una compra sin precio cabe en un teléfono estrecho', (
+    tester,
+  ) async {
+    // Regresión: "Precio por definir" desbordaba la fila del registro.
+    await Hive.box<Buy>(RecordKind.buy.boxName).add(
+      Buy(
+        name: 'Nevera',
+        amount: 0,
+        category: 'Hogar',
+        date: DateTime(2026, 9, 1),
+        pricePending: true,
+      ),
+    );
+    await pumpApp(tester, size: const Size(360, 740));
+    await tester.tap(navItem('Compras'));
+    await settle(tester);
+
+    expect(find.text('Nevera'), findsOneWidget);
+    expect(find.text('Sin precio'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('se puede crear una categoría desde el formulario', (
     tester,
   ) async {
@@ -293,7 +315,7 @@ void main() {
     final buy = Hive.box<Buy>(RecordKind.buy.boxName).values.single;
     expect(buy.pricePending, isTrue);
     expect(buy.amount, 0);
-    expect(find.text('Precio por definir'), findsOneWidget);
+    expect(find.text('Sin precio'), findsOneWidget);
     expect(find.text('1 registro · 1 por comprar'), findsOneWidget);
   });
 
