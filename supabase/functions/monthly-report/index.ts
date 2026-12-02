@@ -1,0 +1,351 @@
+// Informe financiero mensual con IA (OpenRouter), uno por cuenta y por mes.
+//
+// La app envia solo un resumen de estadisticas (totales, categorias,
+// alertas), nunca los registros. La IA devuelve el contenido en JSON y esta
+// funcion lo pone en una plantilla HTML; todo el texto se escapa, asi que la
+// IA no puede inyectar codigo. El informe queda guardado en ai_reports y, si
+// ya existe el del mes, se devuelve sin volver a llamar a la IA.
+//
+// Secretos de la funcion (Supabase > Edge Functions > Secrets):
+//   OPENROUTER_API_KEY  clave de OpenRouter (obligatoria)
+//   OPENROUTER_MODEL    modelo a usar (opcional)
+
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const DEFAULT_MODEL = "google/gemini-2.5-flash";
+const MAX_STATS_CHARS = 20000;
+/// Un informe "pendiente" mas viejo que esto se considera fallido.
+const STALE_PENDING_MS = 3 * 60 * 1000;
+
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers":
+    "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...cors, "Content-Type": "application/json" },
+  });
+}
+
+/// Mes actual en Colombia, "AAAA-MM".
+function currentMonth(): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Bogota",
+    year: "numeric",
+    month: "2-digit",
+  }).formatToParts(new Date());
+  const get = (t: string) => parts.find((p) => p.type === t)!.value;
+  return `${get("year")}-${get("month")}`;
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return json({ error: "Método no permitido" }, 405);
+
+  const url = Deno.env.get("SUPABASE_URL")!;
+  const userClient = createClient(url, Deno.env.get("SUPABASE_ANON_KEY")!, {
+    global: { headers: { Authorization: req.headers.get("Authorization") ?? "" } },
+  });
+  const { data: { user } } = await userClient.auth.getUser();
+  if (!user) return json({ error: "Inicia sesión para generar el informe." }, 401);
+
+  const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  const month = currentMonth();
+
+  const { data: existing } = await admin
+    .from("ai_reports")
+    .select("status, html, updated_at")
+    .eq("user_id", user.id)
+    .eq("month", month)
+    .maybeSingle();
+  if (existing?.status === "ready") {
+    return json({ month, html: existing.html, cached: true });
+  }
+  if (
+    existing?.status === "pending" &&
+    Date.now() - Date.parse(existing.updated_at) < STALE_PENDING_MS
+  ) {
+    return json({ error: "El informe se está generando. Intenta en un minuto." }, 409);
+  }
+
+  let stats: Record<string, unknown>;
+  try {
+    const body = await req.json();
+    stats = body?.stats;
+    if (!stats || typeof stats !== "object") throw new Error();
+    if (JSON.stringify(stats).length > MAX_STATS_CHARS) throw new Error();
+  } catch {
+    return json({ error: "Datos del informe no válidos." }, 400);
+  }
+
+  const apiKey = Deno.env.get("OPENROUTER_API_KEY");
+  if (!apiKey) {
+    return json({ error: "Falta configurar la clave de OpenRouter en Supabase." }, 503);
+  }
+  const model = Deno.env.get("OPENROUTER_MODEL") || DEFAULT_MODEL;
+
+  // Reserva el mes antes de llamar a la IA, para no pagar dos informes si
+  // llegan dos peticiones a la vez.
+  const { error: claimError } = existing
+    ? await admin.from("ai_reports").update({ status: "pending", model })
+      .eq("user_id", user.id).eq("month", month).eq("status", "pending")
+    : await admin.from("ai_reports").insert({ user_id: user.id, month, status: "pending", model });
+  if (claimError) {
+    return json({ error: "El informe se está generando. Intenta en un minuto." }, 409);
+  }
+
+  try {
+    const content = await askModel(apiKey, model, month, stats);
+    const html = renderReport(month, stats, content, model);
+    await admin.from("ai_reports").update({ status: "ready", html })
+      .eq("user_id", user.id).eq("month", month);
+    return json({ month, html, cached: false });
+  } catch (e) {
+    // Sin informe no se gasta el cupo del mes: se puede reintentar.
+    await admin.from("ai_reports").delete()
+      .eq("user_id", user.id).eq("month", month).eq("status", "pending");
+    console.error(e);
+    return json({ error: "No se pudo generar el informe. Intenta más tarde." }, 502);
+  }
+});
+
+interface ReportContent {
+  titulo: string;
+  resumen: string;
+  puntaje: number;
+  puntaje_explicacion: string;
+  secciones: { titulo: string; parrafos: string[]; puntos: string[] }[];
+  recomendaciones: { accion: string; impacto: string; prioridad: string }[];
+  meta_del_mes: string;
+}
+
+const SYSTEM_PROMPT = `Eres un asesor financiero personal para una persona en Colombia (pesos colombianos, COP).
+Recibes un resumen de estadísticas de su mes (no sus registros). Escribe un informe claro, cálido y honesto,
+en español neutro, que le ayude a tomar consciencia de su vida financiera y a decidir mejor.
+- Usa solo los datos recibidos; no inventes cifras. Cita montos con formato $ 1.234.567.
+- Sé concreto: menciona categorías y montos reales. Evita juicios morales sobre en qué gasta.
+- Recomendaciones accionables para el próximo mes, con el impacto estimado en pesos cuando se pueda.
+Responde SOLO un objeto JSON con esta forma exacta:
+{"titulo": string, "resumen": string (2-3 frases), "puntaje": entero 0-100 (salud financiera),
+ "puntaje_explicacion": string, "secciones": [{"titulo": string, "parrafos": [string], "puntos": [string]}] (3 a 5),
+ "recomendaciones": [{"accion": string, "impacto": string, "prioridad": "alta"|"media"|"baja"}] (3 a 5),
+ "meta_del_mes": string}`;
+
+async function askModel(
+  apiKey: string,
+  model: string,
+  month: string,
+  stats: Record<string, unknown>,
+): Promise<ReportContent> {
+  const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+      "X-Title": "Fino",
+    },
+    body: JSON.stringify({
+      model,
+      temperature: 0.4,
+      max_tokens: 2500,
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: SYSTEM_PROMPT },
+        {
+          role: "user",
+          content: `Mes del informe: ${month}.\nEstadísticas:\n${JSON.stringify(stats)}`,
+        },
+      ],
+    }),
+  });
+  if (!response.ok) {
+    throw new Error(`OpenRouter ${response.status}: ${await response.text()}`);
+  }
+  const data = await response.json();
+  const text: string = data?.choices?.[0]?.message?.content ?? "";
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start < 0 || end < start) throw new Error(`Respuesta sin JSON: ${text}`);
+  return normalize(JSON.parse(text.slice(start, end + 1)));
+}
+
+function str(v: unknown, fallback = ""): string {
+  return typeof v === "string" ? v.slice(0, 2000) : fallback;
+}
+
+function strs(v: unknown, max: number): string[] {
+  return Array.isArray(v) ? v.map((x) => str(x)).filter(Boolean).slice(0, max) : [];
+}
+
+/// La IA puede devolver campos de más, de menos o con otro tipo.
+function normalize(raw: Record<string, unknown>): ReportContent {
+  const puntaje = Math.round(Number(raw.puntaje));
+  return {
+    titulo: str(raw.titulo, "Tu informe del mes"),
+    resumen: str(raw.resumen),
+    puntaje: Number.isFinite(puntaje) ? Math.min(100, Math.max(0, puntaje)) : 50,
+    puntaje_explicacion: str(raw.puntaje_explicacion),
+    secciones: (Array.isArray(raw.secciones) ? raw.secciones : []).slice(0, 6)
+      .map((s: Record<string, unknown>) => ({
+        titulo: str(s?.titulo),
+        parrafos: strs(s?.parrafos, 4),
+        puntos: strs(s?.puntos, 8),
+      })).filter((s) => s.titulo),
+    recomendaciones: (Array.isArray(raw.recomendaciones) ? raw.recomendaciones : [])
+      .slice(0, 6).map((r: Record<string, unknown>) => ({
+        accion: str(r?.accion),
+        impacto: str(r?.impacto),
+        prioridad: ["alta", "media", "baja"].includes(str(r?.prioridad))
+          ? str(r?.prioridad)
+          : "media",
+      })).filter((r) => r.accion),
+    meta_del_mes: str(raw.meta_del_mes),
+  };
+}
+
+function esc(value: unknown): string {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function cop(value: unknown): string {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return "—";
+  const s = Math.abs(Math.round(n)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  return `${n < 0 ? "−" : ""}$ ${s}`;
+}
+
+function pct(value: unknown): string {
+  const n = Number(value);
+  return Number.isFinite(n) ? `${Math.round(n * 100)} %` : "—";
+}
+
+const MONTHS = [
+  "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
+  "septiembre", "octubre", "noviembre", "diciembre",
+];
+
+/// Documento HTML autocontenido (sin scripts ni recursos externos), pensado
+/// para verse en la app e imprimirse en A4.
+function renderReport(
+  month: string,
+  stats: Record<string, unknown>,
+  c: ReportContent,
+  model: string,
+): string {
+  const [y, m] = month.split("-").map(Number);
+  const monthName = `${MONTHS[m - 1]} de ${y}`;
+  const categories = (Array.isArray(stats.categories) ? stats.categories : [])
+    .slice(0, 8) as Record<string, unknown>[];
+  const topCategory = Math.max(1, ...categories.map((x) => Number(x.total) || 0));
+  const trend = (Array.isArray(stats.trend) ? stats.trend : []) as Record<string, unknown>[];
+  const topTrend = Math.max(
+    1,
+    ...trend.flatMap((t) => [Number(t.income) || 0, Number(t.expense) || 0]),
+  );
+  const scoreColor = c.puntaje >= 70 ? "#059669" : c.puntaje >= 40 ? "#d97706" : "#e11d48";
+  const savings = Number(stats.savings);
+
+  return `<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fino · Informe de ${esc(monthName)}</title>
+<style>
+  @page { size: A4; margin: 14mm; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f4f4f8; color: #1f2333; font: 15px/1.55 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .page { max-width: 820px; margin: 0 auto; padding: 24px 18px 40px; }
+  header { background: linear-gradient(135deg, #4338ca, #7c3aed); color: #fff; border-radius: 18px; padding: 24px; }
+  header .brand { font-weight: 700; letter-spacing: .08em; font-size: 12px; opacity: .85; text-transform: uppercase; }
+  header h1 { margin: 6px 0 8px; font-size: 26px; line-height: 1.2; }
+  header p { margin: 0; opacity: .92; }
+  .score { display: flex; align-items: center; gap: 16px; margin-top: 18px; background: rgba(255,255,255,.12); border-radius: 14px; padding: 12px 14px; }
+  .score b { font-size: 34px; line-height: 1; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 18px 0; }
+  .kpi { background: #fff; border-radius: 14px; padding: 12px 14px; border: 1px solid #e6e6ef; }
+  .kpi span { display: block; font-size: 12px; color: #6b6f80; }
+  .kpi b { font-size: 18px; }
+  section { background: #fff; border: 1px solid #e6e6ef; border-radius: 16px; padding: 18px 20px; margin: 14px 0; break-inside: avoid; }
+  h2 { font-size: 17px; margin: 0 0 10px; color: #312e81; }
+  ul { margin: 8px 0 0; padding-left: 20px; }
+  li { margin: 4px 0; }
+  .bar { display: grid; grid-template-columns: 150px 1fr 110px; gap: 10px; align-items: center; margin: 7px 0; font-size: 14px; }
+  .bar .track { background: #eef0f6; border-radius: 6px; height: 10px; overflow: hidden; }
+  .bar .fill { background: #e11d48; height: 100%; border-radius: 6px; }
+  .bar .val { text-align: right; font-variant-numeric: tabular-nums; }
+  .trend { display: flex; align-items: flex-end; gap: 14px; height: 140px; padding-top: 8px; }
+  .trend .m { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; color: #6b6f80; }
+  .trend .pair { display: flex; gap: 4px; align-items: flex-end; height: 110px; }
+  .trend .pair i { width: 12px; border-radius: 4px 4px 0 0; display: block; }
+  .legend { font-size: 12px; color: #6b6f80; margin-top: 6px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin: 0 4px 0 10px; vertical-align: middle; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  td, th { text-align: left; padding: 8px 6px; border-bottom: 1px solid #eef0f6; vertical-align: top; }
+  .tag { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 99px; text-transform: uppercase; }
+  .alta { background: #ffe4e6; color: #be123c; } .media { background: #fef3c7; color: #b45309; } .baja { background: #dcfce7; color: #047857; }
+  .goal { background: #eef2ff; border-color: #c7d2fe; }
+  footer { font-size: 12px; color: #8a8ea0; text-align: center; margin-top: 18px; }
+  @media (max-width: 620px) { .grid { grid-template-columns: repeat(2, 1fr); } .bar { grid-template-columns: 100px 1fr 90px; } header h1 { font-size: 22px; } }
+  @media print { body { background: #fff; } .page { padding: 0; max-width: none; } section, .kpi { border-color: #d9dbe6; } }
+</style></head>
+<body><div class="page">
+<header>
+  <div class="brand">Fino · Informe de ${esc(monthName)}</div>
+  <h1>${esc(c.titulo)}</h1>
+  <p>${esc(c.resumen)}</p>
+  <div class="score">
+    <svg width="64" height="64" viewBox="0 0 36 36" aria-hidden="true">
+      <circle cx="18" cy="18" r="15.9" fill="none" stroke="rgba(255,255,255,.25)" stroke-width="3.5"/>
+      <circle cx="18" cy="18" r="15.9" fill="none" stroke="${scoreColor}" stroke-width="3.5"
+        stroke-dasharray="${c.puntaje} 100" stroke-linecap="round" transform="rotate(-90 18 18)"/>
+    </svg>
+    <div><b>${c.puntaje}</b>/100 · salud financiera<br><small>${esc(c.puntaje_explicacion)}</small></div>
+  </div>
+</header>
+
+<div class="grid">
+  <div class="kpi"><span>Ingresos</span><b>${cop(stats.income)}</b></div>
+  <div class="kpi"><span>Gastos</span><b>${cop(stats.expense)}</b></div>
+  <div class="kpi"><span>Ahorro</span><b style="color:${savings < 0 ? "#e11d48" : "#059669"}">${cop(stats.savings)}</b></div>
+  <div class="kpi"><span>Tasa de ahorro</span><b>${pct(stats.savingsRate)}</b></div>
+</div>
+
+${c.secciones.map((s) => `<section><h2>${esc(s.titulo)}</h2>
+  ${s.parrafos.map((p) => `<p>${esc(p)}</p>`).join("")}
+  ${s.puntos.length ? `<ul>${s.puntos.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>` : ""}
+</section>`).join("\n")}
+
+${categories.length ? `<section><h2>En qué se fue tu dinero</h2>
+${categories.map((x) => `<div class="bar"><span>${esc(x.name)} · ${pct(x.share)}</span>
+  <div class="track"><div class="fill" style="width:${Math.round((Number(x.total) || 0) / topCategory * 100)}%"></div></div>
+  <span class="val">${cop(x.total)}</span></div>`).join("")}
+</section>` : ""}
+
+${trend.length ? `<section><h2>Tus últimos meses</h2>
+<div class="trend">${trend.map((t) => `<div class="m"><div class="pair">
+  <i style="height:${Math.round((Number(t.income) || 0) / topTrend * 100)}%;background:#059669"></i>
+  <i style="height:${Math.round((Number(t.expense) || 0) / topTrend * 100)}%;background:#e11d48"></i>
+</div>${esc(t.label)}</div>`).join("")}</div>
+<div class="legend"><i style="background:#059669"></i>Ingresos <i style="background:#e11d48"></i>Gastos</div>
+</section>` : ""}
+
+${c.recomendaciones.length ? `<section><h2>Qué hacer el próximo mes</h2><table>
+<tr><th>Acción</th><th>Impacto</th><th></th></tr>
+${c.recomendaciones.map((r) => `<tr><td>${esc(r.accion)}</td><td>${esc(r.impacto)}</td>
+  <td><span class="tag ${r.prioridad}">${esc(r.prioridad)}</span></td></tr>`).join("")}
+</table></section>` : ""}
+
+${c.meta_del_mes ? `<section class="goal"><h2>Tu meta del mes</h2><p>${esc(c.meta_del_mes)}</p></section>` : ""}
+
+<footer>Generado por Fino con IA (${esc(model)}) a partir del resumen de tus estadísticas.
+Es orientativo y no reemplaza la asesoría de un profesional.</footer>
+</div></body></html>`;
+}

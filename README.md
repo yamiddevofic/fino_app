@@ -12,6 +12,8 @@
 - **Organizar automáticamente**: Un modelo de decisión rápido («Sistema 1») propone juntar categorías redundantes, poner categoría a los registros que no tienen y quitar las que nadie usa; tú revisas y aplicas. Funciona en el dispositivo, sin internet ni IA generativa: combina nombres parecidos, un léxico de conceptos y un clasificador Naive Bayes entrenado con tus propios registros, y se abstiene cuando no está seguro. Al escribir la descripción de un registro también sugiere su categoría.
 - **Cuenta y sincronización**: Inicia sesión una vez por dispositivo con correo y contraseña; la app sube tus cambios a Supabase y baja los de tus otros dispositivos. Sin conexión sigue funcionando y sincroniza al volver la red. El icono de nube de la barra superior muestra el estado y permite sincronizar o cerrar sesión. También se puede usar sin cuenta.
 - **PIN**: Tras iniciar sesión la app pide un PIN de 4 dígitos para abrirse, también al volver después de más de un minuto en segundo plano. Si lo olvidas, «¿Olvidaste tu PIN?» pide la contraseña de la cuenta para crear uno nuevo.
+- **Estadísticas**: El icono de gráfica de la barra superior abre un análisis del mes, 3 meses, 6 meses o el año: ingresos, gastos, tasa de ahorro y cambio frente al período anterior; alertas para decidir (si gastas más de lo que ganas, la proyección del mes, categorías que se dispararon, gastos hormiga, ingresos concentrados); en qué se va el dinero, gastos que se repiten cada mes, gasto por día de la semana, tendencia de 6 meses y cuántos meses cubre tu saldo. Todo se calcula en el dispositivo.
+- **Informe mensual con IA**: Desde Estadísticas, con cuenta, se genera un informe del mes con [OpenRouter](https://openrouter.ai): diagnóstico, puntaje de salud financiera y recomendaciones. Solo uno por mes (lo controla el servidor) y a la IA se envía el resumen de estadísticas, no los registros. Se ve como HTML embebido y se exporta a PDF.
 - **Exportar e importar datos**: Desde el menú de la barra superior (⋮) guarda un respaldo en un archivo JSON con todos los registros (ingresos, gastos, deudas y compras) y tus categorías propias. Al importar se muestra el contenido del respaldo y se elige entre **Combinar** (agrega lo que falta y omite los registros y categorías que ya existen, así que importar dos veces el mismo archivo no duplica nada) o **Reemplazar** (borra los datos actuales). En ambos casos las deudas y compras pagadas siguen enlazadas con su gasto.
 - **Filtro por mes**: Cada sección muestra el total del mes elegido.
 - **Montos en pesos colombianos**: Acepta `1.500.000`, `1500,50` o `$ 20.000`.
@@ -88,6 +90,8 @@ assets/                # Ilustraciones SVG, tipografía Poppins y fuente
 | `securityBox` | Hash del PIN | — |
 
 ### Supabase
+
+El informe con IA lo genera la función `supabase/functions/monthly-report`, que guarda cada informe en la tabla `ai_reports`. Necesita el secreto `OPENROUTER_API_KEY` (y, opcional, `OPENROUTER_MODEL`; por defecto `google/gemini-2.5-flash`) en Supabase → Edge Functions → Secrets.
 
 El proyecto y la clave publicable están en `lib/config.dart`; la clave puede ir en la app porque las políticas de seguridad por filas (RLS) limitan cada cuenta a sus datos. El esquema está en `supabase/migrations/`: tablas `records` y `categories`, con `updated_at` fijado por el servidor como cursor de sincronización y `deleted_at` para propagar los borrados. La lógica está en `lib/provider/sync_service.dart` y `lib/provider/sync_outbox.dart`.
 
