@@ -4,20 +4,39 @@ import 'package:fino_app/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
-/// Ancho máximo del contenido: la app se diseña para móvil y en pantallas
-/// grandes se centra en una columna.
+/// Ancho máximo del contenido en móvil y tabletas: una sola columna centrada.
 const contentMaxWidth = 560.0;
 
-/// Centra [child] y limita su ancho a [contentMaxWidth].
+/// Ancho máximo del contenido en pantallas anchas, donde las secciones se
+/// reparten en dos columnas.
+const wideContentMaxWidth = 1200.0;
+
+/// Desde este ancho de ventana la navegación pasa a un riel lateral y las
+/// pantallas usan dos columnas.
+const wideLayoutBreakpoint = 840.0;
+
+/// Desde este ancho el riel lateral muestra los nombres de las secciones.
+const extendedRailBreakpoint = 1200.0;
+
+/// Si la ventana es lo bastante ancha para el diseño de escritorio.
+bool isWideLayout(BuildContext context) =>
+    MediaQuery.sizeOf(context).width >= wideLayoutBreakpoint;
+
+/// Centra [child] y limita su ancho a [maxWidth].
 class ContentWidth extends StatelessWidget {
-  const ContentWidth({super.key, required this.child});
+  const ContentWidth({
+    super.key,
+    required this.child,
+    this.maxWidth = contentMaxWidth,
+  });
 
   final Widget child;
+  final double maxWidth;
 
   @override
   Widget build(BuildContext context) => Center(
     child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: contentMaxWidth),
+      constraints: BoxConstraints(maxWidth: maxWidth),
       child: child,
     ),
   );

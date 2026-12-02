@@ -27,6 +27,7 @@ import 'package:fino_app/screen/stats_screen.dart';
 import 'package:fino_app/theme/app_theme.dart';
 import 'package:fino_app/widgets/animated_background.dart';
 import 'package:fino_app/widgets/backup_menu.dart';
+import 'package:fino_app/widgets/common.dart';
 import 'package:fino_app/widgets/sync_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -213,6 +214,10 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell>
     with SingleTickerProviderStateMixin {
   int _index = 0;
+
+  /// Mantiene el estado de las páginas (filtros, desplazamiento) cuando la
+  /// ventana cruza el punto de corte y cambia la navegación.
+  final _contentKey = GlobalKey();
   late final _transition = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 260),
@@ -248,40 +253,64 @@ class _HomeShellState extends State<HomeShell>
       const BuysScreen(),
     ];
 
+    final content = Column(
+      key: _contentKey,
+      children: [
+        _TopBar(
+          title: kind?.title ?? 'Resumen',
+          isDark: isDark,
+          onToggleTheme: () => widget.onToggleTheme(isDark),
+        ),
+        Expanded(
+          child: AnimatedBuilder(
+            animation: _transition,
+            builder: (context, child) {
+              final progress = Curves.easeOutCubic.transform(_transition.value);
+              return Opacity(
+                opacity: progress,
+                child: Transform.translate(
+                  offset: Offset(0, 10 * (1 - progress)),
+                  child: child,
+                ),
+              );
+            },
+            child: IndexedStack(index: _index, children: pages),
+          ),
+        ),
+      ],
+    );
+
+    // En pantallas anchas la navegación va en un riel a la izquierda y el
+    // contenido ocupa el resto de la ventana.
+    if (isWideLayout(context)) {
+      return Scaffold(
+        body: AnimatedBackground(
+          accent: accent,
+          child: SafeArea(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _SideRail(
+                  selectedIndex: _index,
+                  onSelected: _select,
+                  accent: accent,
+                  extended:
+                      MediaQuery.sizeOf(context).width >=
+                      extendedRailBreakpoint,
+                ),
+                Expanded(child: content),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     return Scaffold(
       extendBody: true,
       body: AnimatedBackground(
         accent: accent,
-        child: SafeArea(
-          bottom: false,
-          child: Column(
-            children: [
-              _TopBar(
-                title: kind?.title ?? 'Resumen',
-                isDark: isDark,
-                onToggleTheme: () => widget.onToggleTheme(isDark),
-              ),
-              Expanded(
-                child: AnimatedBuilder(
-                  animation: _transition,
-                  builder: (context, child) {
-                    final progress = Curves.easeOutCubic.transform(
-                      _transition.value,
-                    );
-                    return Opacity(
-                      opacity: progress,
-                      child: Transform.translate(
-                        offset: Offset(0, 10 * (1 - progress)),
-                        child: child,
-                      ),
-                    );
-                  },
-                  child: IndexedStack(index: _index, children: pages),
-                ),
-              ),
-            ],
-          ),
-        ),
+        child: SafeArea(bottom: false, child: content),
       ),
       // Barra translúcida con desenfoque: el contenido se intuye por debajo
       // sin competir con la navegación.
@@ -305,6 +334,69 @@ class _HomeShellState extends State<HomeShell>
                   ),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Navegación lateral para pantallas anchas, con el mismo aspecto
+/// translúcido que la barra inferior.
+class _SideRail extends StatelessWidget {
+  const _SideRail({
+    required this.selectedIndex,
+    required this.onSelected,
+    required this.accent,
+    required this.extended,
+  });
+
+  final int selectedIndex;
+  final ValueChanged<int> onSelected;
+  final Color accent;
+  final bool extended;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    TextStyle label(bool selected) => TextStyle(
+      fontFamily: 'Poppins',
+      fontSize: 13,
+      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+      color: selected ? tokens.text : tokens.textMuted,
+    );
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: tokens.surface.withValues(alpha: 0.72),
+            border: Border(right: BorderSide(color: tokens.border)),
+          ),
+          child: NavigationRail(
+            selectedIndex: selectedIndex,
+            onDestinationSelected: onSelected,
+            extended: extended,
+            minExtendedWidth: 220,
+            backgroundColor: Colors.transparent,
+            indicatorColor: accent.withValues(alpha: 0.16),
+            indicatorShape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            labelType: extended
+                ? NavigationRailLabelType.none
+                : NavigationRailLabelType.all,
+            selectedLabelTextStyle: label(true),
+            unselectedLabelTextStyle: label(false),
+            leading: const SizedBox(height: 8),
+            destinations: [
+              for (final d in _destinations)
+                NavigationRailDestination(
+                  icon: Icon(d.icon, color: tokens.textMuted),
+                  selectedIcon: Icon(d.selectedIcon, color: accent),
+                  label: Text(d.label),
+                ),
+            ],
           ),
         ),
       ),
