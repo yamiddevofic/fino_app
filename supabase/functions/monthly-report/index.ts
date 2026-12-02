@@ -4,7 +4,8 @@
 // alertas), nunca los registros. La IA devuelve el contenido en JSON y esta
 // funcion lo pone en una plantilla HTML; todo el texto se escapa, asi que la
 // IA no puede inyectar codigo. El informe queda guardado en ai_reports y, si
-// ya existe el del mes, se devuelve sin volver a llamar a la IA.
+// ya existe el del mes, se devuelve sin volver a llamar a la IA, salvo que se
+// pida regenerarlo (hasta MAX_GENERATIONS veces por mes).
 //
 // Secretos de la funcion (Supabase > Edge Functions > Secrets):
 //   OPENROUTER_API_KEY  clave de OpenRouter (obligatoria)
@@ -14,6 +15,8 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 
 const DEFAULT_MODEL = "google/gemini-2.5-flash";
 const MAX_STATS_CHARS = 20000;
+/// Veces que se puede generar el informe de un mes, contando la primera.
+const MAX_GENERATIONS = 3;
 /// Un informe "pendiente" mas viejo que esto se considera fallido.
 const STALE_PENDING_MS = 3 * 60 * 1000;
 
@@ -58,28 +61,39 @@ Deno.serve(async (req) => {
 
   const { data: existing } = await admin
     .from("ai_reports")
-    .select("status, html, updated_at")
+    .select("status, html, updated_at, generations")
     .eq("user_id", user.id)
     .eq("month", month)
     .maybeSingle();
+
+  let stats: Record<string, unknown>;
+  let regenerate = false;
+  try {
+    const body = await req.json();
+    stats = body?.stats;
+    regenerate = body?.regenerate === true;
+    if (!stats || typeof stats !== "object") throw new Error();
+    if (JSON.stringify(stats).length > MAX_STATS_CHARS) throw new Error();
+  } catch {
+    return json({ error: "Datos del informe no válidos." }, 400);
+  }
+
+  const generations: number = existing?.generations ?? 0;
   if (existing?.status === "ready") {
-    return json({ month, html: existing.html, cached: true });
+    if (!regenerate) {
+      return json({ month, html: existing.html, cached: true, generations });
+    }
+    if (generations >= MAX_GENERATIONS) {
+      return json({
+        error: `Ya generaste el informe ${MAX_GENERATIONS} veces este mes.`,
+      }, 429);
+    }
   }
   if (
     existing?.status === "pending" &&
     Date.now() - Date.parse(existing.updated_at) < STALE_PENDING_MS
   ) {
     return json({ error: "El informe se está generando. Intenta en un minuto." }, 409);
-  }
-
-  let stats: Record<string, unknown>;
-  try {
-    const body = await req.json();
-    stats = body?.stats;
-    if (!stats || typeof stats !== "object") throw new Error();
-    if (JSON.stringify(stats).length > MAX_STATS_CHARS) throw new Error();
-  } catch {
-    return json({ error: "Datos del informe no válidos." }, 400);
   }
 
   const apiKey = Deno.env.get("OPENROUTER_API_KEY");
@@ -89,12 +103,23 @@ Deno.serve(async (req) => {
   const model = Deno.env.get("OPENROUTER_MODEL") || DEFAULT_MODEL;
 
   // Reserva el mes antes de llamar a la IA, para no pagar dos informes si
-  // llegan dos peticiones a la vez.
-  const { error: claimError } = existing
-    ? await admin.from("ai_reports").update({ status: "pending", model })
-      .eq("user_id", user.id).eq("month", month).eq("status", "pending")
-    : await admin.from("ai_reports").insert({ user_id: user.id, month, status: "pending", model });
-  if (claimError) {
+  // llegan dos peticiones a la vez: la actualizacion solo prospera si la
+  // fila sigue como se leyo. Al regenerar, el informe anterior se conserva
+  // en html hasta tener el nuevo.
+  const claimed = existing
+    ? await admin.from("ai_reports")
+      .update({
+        status: "pending",
+        model,
+        generations: existing.status === "ready" ? generations + 1 : generations,
+      })
+      .eq("user_id", user.id).eq("month", month)
+      .eq("status", existing.status).eq("generations", generations)
+      .select("month")
+    : await admin.from("ai_reports")
+      .insert({ user_id: user.id, month, status: "pending", model, generations: 1 })
+      .select("month");
+  if (claimed.error || !claimed.data?.length) {
     return json({ error: "El informe se está generando. Intenta en un minuto." }, 409);
   }
 
@@ -103,11 +128,19 @@ Deno.serve(async (req) => {
     const html = renderReport(month, stats, content, model);
     await admin.from("ai_reports").update({ status: "ready", html })
       .eq("user_id", user.id).eq("month", month);
-    return json({ month, html, cached: false });
+    const used = existing?.status === "ready" ? generations + 1 : Math.max(generations, 1);
+    return json({ month, html, cached: false, generations: used });
   } catch (e) {
-    // Sin informe no se gasta el cupo del mes: se puede reintentar.
-    await admin.from("ai_reports").delete()
-      .eq("user_id", user.id).eq("month", month).eq("status", "pending");
+    // Un intento fallido no gasta el cupo del mes. Si habia un informe se
+    // recupera tal cual; si no, se borra la reserva para poder reintentar.
+    if (existing?.html) {
+      await admin.from("ai_reports")
+        .update({ status: "ready", generations: Math.max(generations, 1) })
+        .eq("user_id", user.id).eq("month", month).eq("status", "pending");
+    } else {
+      await admin.from("ai_reports").delete()
+        .eq("user_id", user.id).eq("month", month).eq("status", "pending");
+    }
     console.error(e);
     return json({ error: "No se pudo generar el informe. Intenta más tarde." }, 502);
   }
