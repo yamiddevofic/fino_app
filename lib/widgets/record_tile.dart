@@ -94,9 +94,11 @@ class RecordTile extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 12),
+            // Etiqueta corta: junto al icono y el botón de eliminar tiene que
+            // caber en teléfonos estrechos. Es el mismo término del desglose.
             if (record.pricePending)
               Text(
-                'Precio por definir',
+                'Sin precio',
                 style: textTheme.bodySmall?.copyWith(
                   color: tokens.textMuted,
                   fontStyle: FontStyle.italic,

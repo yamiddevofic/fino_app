@@ -61,171 +61,208 @@ class HomeScreen extends StatelessWidget {
       (m, e) => e.$2 > m ? e.$2 : m,
     );
 
+    final wide = isWideLayout(context);
     var section = 0;
     Widget block(Widget child) => FadeSlideIn(index: section++, child: child);
 
+    final balanceCard = block(
+      WaveCard(
+        accent: tokens.brand,
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Balance general', style: textTheme.labelMedium),
+                  const SizedBox(height: 6),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: AnimatedAmount(
+                      value: balance,
+                      style: textTheme.headlineMedium?.copyWith(
+                        color: balance < 0 ? tokens.negative : tokens.text,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Ingresos − gastos',
+                    style: textTheme.bodySmall?.copyWith(
+                      color: tokens.textMuted,
+                    ),
+                  ),
+                  if (pendingTotal > 0) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      'Proyectado: ${formatCop(projected)}',
+                      style: textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: tabularFigures,
+                        color: projected < 0 ? tokens.negative : tokens.text,
+                      ),
+                    ),
+                    Text(
+                      'Tras pagar lo pendiente',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: tokens.textMuted,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            ProgressRing(
+              value: committed,
+              color: committed >= 1 ? tokens.negative : tokens.brand,
+              trackColor: tokens.surfaceMuted,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '${(committed * 100).clamp(0, 999).round()}%',
+                    style: textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: tabularFigures,
+                    ),
+                  ),
+                  Text(
+                    'usado',
+                    style: textTheme.labelSmall?.copyWith(
+                      color: tokens.textMuted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final breakdownSection = [
+      block(const SectionLabel('Desglose')),
+      block(
+        SectionCard(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Column(
+            children: [
+              for (final (kind, total, note) in breakdown)
+                _BreakdownRow(
+                  kind: kind,
+                  total: total,
+                  share: maxBreakdown > 0 ? total / maxBreakdown : 0,
+                  note: note,
+                  onTap: onOpenSection == null
+                      ? null
+                      : () => onOpenSection!(kind),
+                ),
+            ],
+          ),
+        ),
+      ),
+    ];
+
+    final chartSection = [
+      block(
+        SectionLabel(
+          'Últimos 6 meses',
+          trailing: _Legend(
+            incomeColor: RecordKind.income.accent(context),
+            expenseColor: RecordKind.expense.accent(context),
+          ),
+        ),
+      ),
+      block(
+        SectionCard(
+          child: MonthlyBars(
+            months: _lastMonths(incomes.records, expenses.records),
+            incomeColor: RecordKind.income.accent(context),
+            expenseColor: RecordKind.expense.accent(context),
+          ),
+        ),
+      ),
+    ];
+
+    // En pantallas anchas la columna de movimientos tiene sitio para más.
+    final recentCount = wide ? 8 : 5;
+    final recentSection = [
+      block(const SectionLabel('Movimientos recientes')),
+      block(
+        recent.isEmpty
+            ? SectionCard(
+                child: EmptyState(
+                  color: tokens.brand,
+                  title: 'Sin movimientos todavía',
+                  message: wide
+                      ? 'Registra tus ingresos y gastos desde el menú lateral.'
+                      : 'Registra tus ingresos y gastos desde las pestañas de abajo.',
+                ),
+              )
+            : SectionCard(
+                padding: EdgeInsets.zero,
+                child: Column(
+                  children: [
+                    for (final (i, (kind, record))
+                        in recent.take(recentCount).indexed) ...[
+                      if (i > 0) const Divider(indent: 70, height: 1),
+                      RecordTile(record: record, kind: kind),
+                    ],
+                  ],
+                ),
+              ),
+      ),
+    ];
+
+    const gap = SizedBox(height: 24, width: 24);
+    final Widget layout = wide
+        // Dos columnas: el estado actual a la izquierda y la evolución y los
+        // movimientos a la derecha.
+        ? Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [balanceCard, gap, ...breakdownSection],
+                ),
+              ),
+              gap,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [...chartSection, gap, ...recentSection],
+                ),
+              ),
+            ],
+          )
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              balanceCard,
+              gap,
+              ...breakdownSection,
+              gap,
+              ...chartSection,
+              gap,
+              ...recentSection,
+            ],
+          );
+
+    final horizontal = wide ? 32.0 : 20.0;
     return ListView(
       padding: EdgeInsets.fromLTRB(
-        20,
+        horizontal,
         8,
-        20,
+        horizontal,
         MediaQuery.paddingOf(context).bottom + 24,
       ),
       children: [
         ContentWidth(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              block(
-                WaveCard(
-                  accent: tokens.brand,
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Balance general',
-                              style: textTheme.labelMedium,
-                            ),
-                            const SizedBox(height: 6),
-                            FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerLeft,
-                              child: AnimatedAmount(
-                                value: balance,
-                                style: textTheme.headlineMedium?.copyWith(
-                                  color: balance < 0
-                                      ? tokens.negative
-                                      : tokens.text,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              'Ingresos − gastos',
-                              style: textTheme.bodySmall?.copyWith(
-                                color: tokens.textMuted,
-                              ),
-                            ),
-                            if (pendingTotal > 0) ...[
-                              const SizedBox(height: 12),
-                              Text(
-                                'Proyectado: ${formatCop(projected)}',
-                                style: textTheme.bodyMedium?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                  fontFeatures: tabularFigures,
-                                  color: projected < 0
-                                      ? tokens.negative
-                                      : tokens.text,
-                                ),
-                              ),
-                              Text(
-                                'Tras pagar lo pendiente',
-                                style: textTheme.bodySmall?.copyWith(
-                                  color: tokens.textMuted,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      ProgressRing(
-                        value: committed,
-                        color: committed >= 1 ? tokens.negative : tokens.brand,
-                        trackColor: tokens.surfaceMuted,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              '${(committed * 100).clamp(0, 999).round()}%',
-                              style: textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.w600,
-                                fontFeatures: tabularFigures,
-                              ),
-                            ),
-                            Text(
-                              'usado',
-                              style: textTheme.labelSmall?.copyWith(
-                                color: tokens.textMuted,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 24),
-              block(const SectionLabel('Desglose')),
-              block(
-                SectionCard(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Column(
-                    children: [
-                      for (final (kind, total, note) in breakdown)
-                        _BreakdownRow(
-                          kind: kind,
-                          total: total,
-                          share: maxBreakdown > 0 ? total / maxBreakdown : 0,
-                          note: note,
-                          onTap: onOpenSection == null
-                              ? null
-                              : () => onOpenSection!(kind),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 24),
-              block(
-                SectionLabel(
-                  'Últimos 6 meses',
-                  trailing: _Legend(
-                    incomeColor: RecordKind.income.accent(context),
-                    expenseColor: RecordKind.expense.accent(context),
-                  ),
-                ),
-              ),
-              block(
-                SectionCard(
-                  child: MonthlyBars(
-                    months: _lastMonths(incomes.records, expenses.records),
-                    incomeColor: RecordKind.income.accent(context),
-                    expenseColor: RecordKind.expense.accent(context),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 24),
-              block(const SectionLabel('Movimientos recientes')),
-              block(
-                recent.isEmpty
-                    ? SectionCard(
-                        child: EmptyState(
-                          color: tokens.brand,
-                          title: 'Sin movimientos todavía',
-                          message:
-                              'Registra tus ingresos y gastos desde las pestañas de abajo.',
-                        ),
-                      )
-                    : SectionCard(
-                        padding: EdgeInsets.zero,
-                        child: Column(
-                          children: [
-                            for (final (i, (kind, record))
-                                in recent.take(5).indexed) ...[
-                              if (i > 0) const Divider(indent: 70, height: 1),
-                              RecordTile(record: record, kind: kind),
-                            ],
-                          ],
-                        ),
-                      ),
-              ),
-            ],
-          ),
+          maxWidth: wide ? wideContentMaxWidth : contentMaxWidth,
+          child: layout,
         ),
       ],
     );
