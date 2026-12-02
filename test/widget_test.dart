@@ -150,7 +150,7 @@ void main() {
     expect(find.text('Ingreso con fecha'), findsNothing);
   });
 
-  testWidgets('permite eliminar un registro con el botón y deshacer', (
+  testWidgets('desliza hacia cualquier lado para eliminar y deshacer', (
     tester,
   ) async {
     final incomes = Hive.box<Income>(RecordKind.income.boxName);
@@ -159,7 +159,12 @@ void main() {
     await tester.tap(navItem('Ingresos'));
     await settle(tester);
 
-    await tester.tap(find.byTooltip('Eliminar registro'));
+    // Un arrastre corto no elimina: la fila vuelve a su sitio.
+    await tester.drag(find.text('Ingreso de prueba'), const Offset(-60, 0));
+    await settle(tester);
+    expect(incomes.length, 1);
+
+    await tester.drag(find.text('Ingreso de prueba'), const Offset(-300, 0));
     await settle(tester);
     expect(incomes.isEmpty, isTrue);
     expect(find.text('Ingreso de prueba'), findsNothing);
@@ -167,7 +172,11 @@ void main() {
     await tester.tap(find.text('Deshacer'));
     await settle(tester);
     expect(incomes.values.single.name, 'Ingreso de prueba');
-    expect(find.text('Ingreso de prueba'), findsOneWidget);
+
+    // También hacia la derecha, como en Gmail.
+    await tester.drag(find.text('Ingreso de prueba'), const Offset(300, 0));
+    await settle(tester);
+    expect(incomes.isEmpty, isTrue);
   });
 
   testWidgets('el formulario rechaza datos inválidos', (tester) async {

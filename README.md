@@ -5,7 +5,7 @@
 ## Características Principales
 
 - **Resumen**: Balance general (`ingresos − gastos`) con un anillo que indica qué parte de los ingresos ya se gastó, balance proyectado tras pagar lo pendiente, desglose por sección, gráfica de los últimos 6 meses y movimientos recientes.
-- **Ingresos, gastos, deudas y compras**: Cada registro tiene monto, descripción, categoría, fecha y una nota opcional. Toca un registro para editarlo y deslízalo a la izquierda para borrarlo (con opción de deshacer).
+- **Ingresos, gastos, deudas y compras**: Cada registro tiene monto, descripción, categoría, fecha y una nota opcional. Toca un registro para editarlo; deslízalo hacia cualquier lado para borrarlo, como en Gmail (con opción de deshacer).
 - **Deudas y compras pendientes**: No afectan el balance mientras estén pendientes. Al tocar su icono para marcarlas como pagadas o compradas se registra el gasto automáticamente (categoría «Deudas» o «Compras»); si se desmarcan, ese gasto se elimina. Es la misma lógica de apps como Money Lover o Wallet.
 - **Compras sin precio**: Se pueden registrar con «precio por definir»; al marcarlas como compradas la app pide el precio.
 - **Categorías propias**: Crea categorías desde el formulario con «+ Nueva». «Organizar» abre las categorías de la sección con cuántos registros usa cada una: puedes renombrarlas, fusionarlas o eliminarlas, y sus registros se mueven con ellas. Los nombres se comparan sin tildes ni mayúsculas para no crear duplicados.

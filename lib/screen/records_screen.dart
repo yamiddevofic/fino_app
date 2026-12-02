@@ -10,6 +10,7 @@ import 'package:fino_app/widgets/common.dart';
 import 'package:fino_app/widgets/price_dialog.dart';
 import 'package:fino_app/widgets/record_form_sheet.dart';
 import 'package:fino_app/widgets/record_tile.dart';
+import 'package:fino_app/widgets/swipe_to_delete.dart';
 import 'package:fino_app/widgets/wave_card.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -289,27 +290,16 @@ class _RecordsScreenState<T extends FinanceRecord>
     );
   }
 
-  Widget _dismissible(T record) {
-    final tokens = AppTokens.of(context);
-    return Dismissible(
-      key: ObjectKey(record),
-      direction: DismissDirection.endToStart,
-      background: Container(
-        color: tokens.negative,
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: 24),
-        child: const Icon(Icons.delete_outline_rounded, color: Colors.white),
-      ),
-      onDismissed: (_) => _delete(record),
-      child: RecordTile(
-        record: record,
-        kind: kind,
-        onTap: () => _edit(record),
-        onDelete: () => _delete(record),
-        onToggleDone: kind.canMarkDone ? () => _toggleSettled(record) : null,
-      ),
-    );
-  }
+  Widget _dismissible(T record) => SwipeToDelete(
+    key: ObjectKey(record),
+    onDelete: () => _delete(record),
+    child: RecordTile(
+      record: record,
+      kind: kind,
+      onTap: () => _edit(record),
+      onToggleDone: kind.canMarkDone ? () => _toggleSettled(record) : null,
+    ),
+  );
 
   /// "5 registros"; en deudas y compras añade cuántas faltan:
   /// "5 registros · 2 pendientes" o "5 registros · todas canceladas".
