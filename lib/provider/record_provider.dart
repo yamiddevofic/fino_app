@@ -166,6 +166,19 @@ class RecordProvider<T extends FinanceRecord> with ChangeNotifier {
     return changed.length;
   }
 
+  /// Cambia la categoría de los registros indicados por su UUID.
+  Future<void> setCategories(Map<String, String> categories) async {
+    final changed = {
+      for (final MapEntry(:key, :value) in entries.entries)
+        if (categories[value.id] case final category?)
+          key: copyRecord(builder, value, category: category),
+    };
+    if (changed.isEmpty) return;
+    await _box.putAll(changed);
+    await _changed(changed.values);
+    _reload();
+  }
+
   /// Asigna un UUID a los registros de versiones anteriores que no lo
   /// tienen y los deja pendientes de subir.
   Future<void> ensureIds() async {

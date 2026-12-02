@@ -1,6 +1,8 @@
 import 'package:fino_app/models/finance_record.dart';
 import 'package:fino_app/models/record_kind.dart';
+import 'package:fino_app/provider/category_advisor.dart';
 import 'package:fino_app/provider/category_provider.dart';
+import 'package:fino_app/provider/record_provider.dart';
 import 'package:fino_app/screen/categories_screen.dart';
 import 'package:fino_app/theme/app_theme.dart';
 import 'package:fino_app/utils/amount.dart';
@@ -74,6 +76,25 @@ class _RecordFormState<T extends FinanceRecord> extends State<_RecordForm<T>> {
     if (name == null) return;
     await categories.add(widget.kind, name);
     setState(() => _category = name.trim());
+  }
+
+  /// Categoría que propone el modelo de decisión según la descripción,
+  /// mientras el usuario no haya elegido una.
+  CategoryPrediction? _suggestion(CategoryProvider categories) {
+    if (_category != null) return null;
+    return suggestCategory(
+      kind: widget.kind,
+      name: _name.text,
+      categories: categories.all(widget.kind),
+      records: context.read<RecordProvider<T>>().records,
+    );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    // Recalcula la sugerencia mientras se escribe la descripción.
+    _name.addListener(() => setState(() {}));
   }
 
   Future<void> _organizeCategories() async {
@@ -255,6 +276,19 @@ class _RecordFormState<T extends FinanceRecord> extends State<_RecordForm<T>> {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
+                  if (_suggestion(categories) case final suggestion?)
+                    ActionChip(
+                      key: const ValueKey('category-suggestion'),
+                      avatar: Icon(
+                        Icons.auto_awesome_rounded,
+                        size: 18,
+                        color: accent,
+                      ),
+                      label: Text('Sugerida: ${suggestion.category}'),
+                      tooltip: suggestion.reason,
+                      onPressed: () =>
+                          setState(() => _category = suggestion.category),
+                    ),
                   for (final c in _categoryOptions(categories))
                     GestureDetector(
                       onLongPress: categories.isCustom(widget.kind, c)

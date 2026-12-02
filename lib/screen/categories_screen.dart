@@ -1,6 +1,7 @@
 import 'package:fino_app/models/finance_record.dart';
 import 'package:fino_app/models/record_kind.dart';
 import 'package:fino_app/provider/category_actions.dart';
+import 'package:fino_app/provider/category_advisor.dart';
 import 'package:fino_app/provider/category_provider.dart';
 import 'package:fino_app/provider/record_provider.dart';
 import 'package:fino_app/theme/app_theme.dart';
@@ -83,6 +84,14 @@ class CategoriesScreen<T extends FinanceRecord> extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                  child: FilledButton.tonalIcon(
+                    onPressed: () => _organize(context),
+                    icon: const Icon(Icons.auto_fix_high_rounded),
+                    label: const Text('Organizar automáticamente'),
+                  ),
+                ),
                 _Header('Tus categorías'),
                 if (custom.isEmpty)
                   Padding(
@@ -121,6 +130,52 @@ class CategoriesScreen<T extends FinanceRecord> extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  /// Pide propuestas al modelo de decisión, deja que el usuario elija cuáles
+  /// aplicar y las aplica.
+  Future<void> _organize(BuildContext context) async {
+    final categories = context.read<CategoryProvider>();
+    final records = context.read<RecordProvider<T>>();
+    final messenger = ScaffoldMessenger.of(context);
+    final suggestions = adviseCategories(
+      kind: kind,
+      custom: categories.custom(kind),
+      records: records.records,
+    );
+    if (suggestions.isEmpty) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('Tus categorías ya están en orden')),
+        );
+      return;
+    }
+    final accepted = await Navigator.of(context).push<List<CategorySuggestion>>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) =>
+            _SuggestionsScreen(kind: kind, suggestions: suggestions),
+      ),
+    );
+    if (accepted == null || accepted.isEmpty) return;
+    await applySuggestions(
+      categories: categories,
+      records: records,
+      kind: kind,
+      suggestions: accepted,
+    );
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            accepted.length == 1
+                ? 'Se aplicó 1 cambio'
+                : 'Se aplicaron ${accepted.length} cambios',
+          ),
+        ),
+      );
   }
 
   Future<void> _run(
@@ -325,6 +380,107 @@ class _MergeDialogState extends State<_MergeDialog> {
           child: const Text('Fusionar'),
         ),
       ],
+    );
+  }
+}
+
+/// Propuestas del modelo de decisión, todas marcadas para aplicar; el
+/// usuario desmarca las que no quiera.
+class _SuggestionsScreen extends StatefulWidget {
+  const _SuggestionsScreen({required this.kind, required this.suggestions});
+
+  final RecordKind kind;
+  final List<CategorySuggestion> suggestions;
+
+  @override
+  State<_SuggestionsScreen> createState() => _SuggestionsScreenState();
+}
+
+class _SuggestionsScreenState extends State<_SuggestionsScreen> {
+  late final _selected = {...widget.suggestions};
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    final textTheme = Theme.of(context).textTheme;
+    final merges = widget.suggestions.whereType<MergeCategories>().toList();
+    final assigns = widget.suggestions.whereType<AssignCategory>().toList();
+    final unused = widget.suggestions.whereType<RemoveUnused>().toList();
+
+    Widget option(CategorySuggestion s, String title, String subtitle) =>
+        CheckboxListTile(
+          value: _selected.contains(s),
+          onChanged: (value) => setState(
+            () => value == true ? _selected.add(s) : _selected.remove(s),
+          ),
+          title: Text(title),
+          subtitle: Text(
+            subtitle,
+            style: textTheme.bodySmall?.copyWith(color: tokens.textMuted),
+          ),
+        );
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Propuestas')),
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 24),
+        children: [
+          ContentWidth(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  child: Text(
+                    'Revisa lo que encontró Fino en tus ${widget.kind.title.toLowerCase()}. '
+                    'Desmarca lo que no quieras cambiar.',
+                    style: textTheme.bodyMedium?.copyWith(
+                      color: tokens.textMuted,
+                    ),
+                  ),
+                ),
+                if (merges.isNotEmpty) ...[
+                  const _Header('Juntar categorías'),
+                  for (final m in merges)
+                    option(
+                      m,
+                      '${m.from.join(', ')} → ${m.into}',
+                      '${m.reason} · ${m.records == 1 ? '1 registro' : '${m.records} registros'}',
+                    ),
+                ],
+                if (assigns.isNotEmpty) ...[
+                  const _Header('Poner categoría'),
+                  for (final a in assigns)
+                    option(
+                      a,
+                      '${a.recordName} → ${a.category}',
+                      '${a.reason} · ${(a.confidence * 100).round()}% seguro'
+                          '${a.current == null ? '' : ' · hoy en ${a.current}'}',
+                    ),
+                ],
+                if (unused.isNotEmpty) ...[
+                  const _Header('Quitar'),
+                  for (final u in unused) option(u, u.name, u.reason),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: FilledButton(
+            onPressed: _selected.isEmpty
+                ? null
+                : () => Navigator.pop(context, [
+                    for (final s in widget.suggestions)
+                      if (_selected.contains(s)) s,
+                  ]),
+            child: Text('Aplicar (${_selected.length})'),
+          ),
+        ),
+      ),
     );
   }
 }

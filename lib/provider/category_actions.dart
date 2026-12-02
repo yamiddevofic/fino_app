@@ -1,5 +1,6 @@
 import 'package:fino_app/models/finance_record.dart';
 import 'package:fino_app/models/record_kind.dart';
+import 'package:fino_app/provider/category_advisor.dart';
 import 'package:fino_app/provider/category_provider.dart';
 import 'package:fino_app/provider/record_provider.dart';
 
@@ -31,4 +32,39 @@ Future<int> moveCategory<T extends FinanceRecord>({
     await categories.add(kind, target);
   }
   return records.recategorize(from, target);
+}
+
+/// Aplica las propuestas aceptadas de [adviseCategories]: primero las
+/// fusiones, luego las asignaciones y al final quita las categorías sin uso.
+Future<void> applySuggestions<T extends FinanceRecord>({
+  required CategoryProvider categories,
+  required RecordProvider<T> records,
+  required RecordKind kind,
+  required Iterable<CategorySuggestion> suggestions,
+}) async {
+  for (final s in suggestions.whereType<MergeCategories>()) {
+    for (final from in s.from) {
+      await moveCategory(
+        categories: categories,
+        records: records,
+        kind: kind,
+        from: from,
+        to: s.into,
+      );
+    }
+  }
+  final assigns = suggestions.whereType<AssignCategory>().toList();
+  for (final s in assigns) {
+    // La categoría propuesta puede venir de una fusión que no se aceptó.
+    if (categories.find(kind, s.category) == null) {
+      await categories.add(kind, s.category);
+    }
+  }
+  await records.setCategories({
+    for (final s in assigns)
+      s.recordId: categories.find(kind, s.category) ?? s.category,
+  });
+  for (final s in suggestions.whereType<RemoveUnused>()) {
+    await categories.remove(kind, s.name);
+  }
 }

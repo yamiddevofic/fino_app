@@ -470,4 +470,32 @@ void main() {
     expect(find.text('Resumen'), findsOneWidget);
     expect(lock.isLocked, isFalse);
   });
+
+  testWidgets('el formulario sugiere la categoría según la descripción', (
+    tester,
+  ) async {
+    await Hive.box<List<dynamic>>(
+      categoriesBoxName,
+    ).put('expense', ['Suscripciones']);
+    await pumpApp(tester);
+    await tester.tap(navItem('Gastos'));
+    await settle(tester);
+    await tester.tap(find.text('Agregar gasto'));
+    await settle(tester);
+
+    expect(find.byKey(const ValueKey('category-suggestion')), findsNothing);
+    await tester.enterText(find.byType(TextFormField).at(0), '18.500');
+    await tester.enterText(find.byType(TextFormField).at(1), 'Netflix');
+    await tester.pump();
+    expect(find.text('Sugerida: Suscripciones'), findsOneWidget);
+
+    await tester.tap(find.text('Sugerida: Suscripciones'));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Agregar'));
+    await settle(tester);
+    expect(
+      Hive.box<Expense>(RecordKind.expense.boxName).values.single.category,
+      'Suscripciones',
+    );
+  });
 }
