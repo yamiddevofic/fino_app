@@ -772,4 +772,45 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('el buscador entiende frases y abre el registro', (tester) async {
+    final now = DateTime.now();
+    final expenses = Hive.box<Expense>(RecordKind.expense.boxName);
+    await expenses.add(
+      Expense(
+        name: 'Mercado',
+        amount: 310000,
+        date: DateTime(now.year, now.month, 1),
+        category: 'Comida',
+      ),
+    );
+    await expenses.add(
+      Expense(
+        name: 'Almuerzo',
+        amount: 25000,
+        date: DateTime(now.year, now.month, 1),
+        category: 'Comida',
+      ),
+    );
+    await pumpApp(tester);
+
+    await tester.tap(find.byKey(const ValueKey('open-search')));
+    await settle(tester);
+    expect(find.text('Prueba con'.toUpperCase()), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('search-field')),
+      'comida este mes de mas de 100 mil',
+    );
+    await settle(tester);
+    expect(find.text('Este mes'), findsOneWidget);
+    expect(find.text(r'Más de $ 100.000'), findsOneWidget);
+    expect(find.text('1 resultado'), findsOneWidget);
+    expect(find.text('Mercado'), findsOneWidget);
+    expect(find.text('Almuerzo'), findsNothing);
+
+    await tester.tap(find.text('Mercado'));
+    await settle(tester);
+    expect(find.text('Editar gasto'), findsOneWidget);
+  });
 }

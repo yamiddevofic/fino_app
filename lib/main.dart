@@ -26,6 +26,7 @@ import 'package:fino_app/screen/debt_screen.dart';
 import 'package:fino_app/screen/expenses_screen.dart';
 import 'package:fino_app/screen/home_screen.dart';
 import 'package:fino_app/screen/incomes_screen.dart';
+import 'package:fino_app/screen/search_screen.dart';
 import 'package:fino_app/screen/stats_screen.dart';
 import 'package:fino_app/theme/app_theme.dart';
 import 'package:fino_app/widgets/animated_background.dart';
@@ -508,6 +509,14 @@ class _TopBar extends StatelessWidget {
                 key: ValueKey(isDark),
                 color: tokens.textMuted,
               ),
+            ),
+          ),
+          IconButton(
+            key: const ValueKey('open-search'),
+            tooltip: 'Buscar',
+            icon: Icon(Icons.search_rounded, color: tokens.textMuted),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const SearchScreen()),
             ),
           ),
           IconButton(
