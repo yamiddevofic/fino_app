@@ -26,6 +26,7 @@ import 'package:fino_app/screen/debt_screen.dart';
 import 'package:fino_app/screen/expenses_screen.dart';
 import 'package:fino_app/screen/home_screen.dart';
 import 'package:fino_app/screen/incomes_screen.dart';
+import 'package:fino_app/screen/planning_screen.dart';
 import 'package:fino_app/screen/search_screen.dart';
 import 'package:fino_app/screen/stats_screen.dart';
 import 'package:fino_app/theme/app_theme.dart';
@@ -181,12 +182,28 @@ class FinoApp extends StatelessWidget {
 }
 
 class _Destination {
-  const _Destination(this.label, this.icon, this.selectedIcon, this.kind);
+  const _Destination(
+    this.label,
+    this.icon,
+    this.selectedIcon,
+    this.kind, {
+    String? title,
+    String? shortLabel,
+  }) : _title = title,
+       _shortLabel = shortLabel;
 
   final String label;
   final IconData icon;
   final IconData selectedIcon;
   final RecordKind? kind;
+  final String? _title;
+  final String? _shortLabel;
+
+  /// Título de la barra superior.
+  String get title => kind?.title ?? _title ?? label;
+
+  /// Nombre en la barra inferior, donde caben seis solo si son cortos.
+  String get shortLabel => _shortLabel ?? label;
 }
 
 const _destinations = [
@@ -195,6 +212,7 @@ const _destinations = [
     Icons.space_dashboard_outlined,
     Icons.space_dashboard_rounded,
     null,
+    title: 'Resumen',
   ),
   _Destination(
     'Ingresos',
@@ -219,6 +237,13 @@ const _destinations = [
     Icons.shopping_bag_outlined,
     Icons.shopping_bag_rounded,
     RecordKind.buy,
+  ),
+  _Destination(
+    'Planificación',
+    Icons.event_note_outlined,
+    Icons.event_note_rounded,
+    null,
+    shortLabel: 'Plan',
   ),
 ];
 
@@ -262,7 +287,8 @@ class _HomeShellState extends State<HomeShell>
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final kind = _destinations[_index].kind;
+    final destination = _destinations[_index];
+    final kind = destination.kind;
     final accent = kind?.accent(context) ?? tokens.brand;
 
     final pages = [
@@ -274,13 +300,14 @@ class _HomeShellState extends State<HomeShell>
       const ExpensesScreen(),
       const DebtsScreen(),
       const BuysScreen(),
+      const PlanningScreen(),
     ];
 
     final content = Column(
       key: _contentKey,
       children: [
         _TopBar(
-          title: kind?.title ?? 'Resumen',
+          title: destination.title,
           isDark: isDark,
           onToggleTheme: () => widget.onToggleTheme(isDark),
         ),
@@ -358,7 +385,8 @@ class _HomeShellState extends State<HomeShell>
                   NavigationDestination(
                     icon: Icon(d.icon, color: tokens.textMuted),
                     selectedIcon: Icon(d.selectedIcon, color: accent),
-                    label: d.label,
+                    label: d.shortLabel,
+                    tooltip: d.label,
                   ),
               ],
             ),
@@ -488,10 +516,17 @@ class _TopBar extends StatelessWidget {
               ),
               transitionBuilder: (child, animation) =>
                   FadeTransition(opacity: animation, child: child),
-              child: Text(
-                title,
+              // Un título largo ("Planificación") se achica en vez de
+              // partirse en dos líneas junto a los botones.
+              child: FittedBox(
                 key: ValueKey(title),
-                style: Theme.of(context).appBarTheme.titleTextStyle,
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  style: Theme.of(context).appBarTheme.titleTextStyle,
+                ),
               ),
             ),
           ),

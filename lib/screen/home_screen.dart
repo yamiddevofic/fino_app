@@ -4,13 +4,8 @@ import 'package:fino_app/models/expenses_model.dart';
 import 'package:fino_app/models/finance_record.dart';
 import 'package:fino_app/models/incomes_model.dart';
 import 'package:fino_app/models/record_kind.dart';
-import 'package:fino_app/models/budget.dart';
-import 'package:fino_app/provider/budgets.dart';
 import 'package:fino_app/provider/record_provider.dart';
-import 'package:fino_app/provider/subscriptions.dart';
-import 'package:fino_app/screen/budgets_screen.dart';
 import 'package:fino_app/screen/search_screen.dart';
-import 'package:fino_app/screen/subscriptions_screen.dart';
 import 'package:fino_app/theme/app_theme.dart';
 import 'package:fino_app/utils/amount.dart';
 import 'package:fino_app/widgets/charts.dart';
@@ -171,22 +166,6 @@ class HomeScreen extends StatelessWidget {
       ),
     ];
 
-    final planningSection = [
-      block(const SectionLabel('Planificación')),
-      block(
-        SectionCard(
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          child: Column(
-            children: [
-              _subscriptionsRow(context),
-              const Divider(indent: 70, height: 1),
-              _budgetsRow(context, expenses.records),
-            ],
-          ),
-        ),
-      ),
-    ];
-
     final chartSection = [
       block(
         SectionLabel(
@@ -248,13 +227,7 @@ class HomeScreen extends StatelessWidget {
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    balanceCard,
-                    gap,
-                    ...breakdownSection,
-                    gap,
-                    ...planningSection,
-                  ],
+                  children: [balanceCard, gap, ...breakdownSection],
                 ),
               ),
               gap,
@@ -272,8 +245,6 @@ class HomeScreen extends StatelessWidget {
               balanceCard,
               gap,
               ...breakdownSection,
-              gap,
-              ...planningSection,
               gap,
               ...chartSection,
               gap,
@@ -307,60 +278,6 @@ class HomeScreen extends StatelessWidget {
 
   /// En deudas y compras el desglose muestra lo pendiente; lo ya pagado
   /// está en los gastos.
-
-  Widget _subscriptionsRow(BuildContext context) {
-    final subs = context.watch<SubscriptionProvider>();
-    final due = subs.dueSoon();
-    final active = subs.active;
-    final accent = subscriptionAccent(context);
-    return _PlanningRow(
-      key: const ValueKey('open-subscriptions'),
-      icon: Icons.autorenew_rounded,
-      color: accent,
-      title: 'Suscripciones',
-      subtitle: active.isEmpty
-          ? 'Las detectamos en tus gastos'
-          : due.isNotEmpty
-          ? '${due.first.name}: ${chargeWhen(due.first.daysUntil(DateTime.now())).toLowerCase()}'
-          : '${active.length} activas',
-      value: active.isEmpty ? null : '${formatCop(subs.monthlyTotal)}/mes',
-      alert: due.any((s) => s.daysUntil(DateTime.now()) <= 0)
-          ? AppTokens.of(context).negative
-          : null,
-      onTap: () => Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => const SubscriptionsScreen()),
-      ),
-    );
-  }
-
-  Widget _budgetsRow(BuildContext context, List<Expense> expenses) {
-    final statuses = context.watch<BudgetProvider>().status(expenses);
-    final over = statuses.where((s) => s.level == BudgetLevel.over).length;
-    final near = statuses.where((s) => s.level == BudgetLevel.near).length;
-    final worst = statuses.isEmpty ? null : statuses.first;
-    return _PlanningRow(
-      key: const ValueKey('open-budgets'),
-      icon: Icons.speed_rounded,
-      color: RecordKind.expense.accent(context),
-      title: 'Topes de gasto',
-      subtitle: statuses.isEmpty
-          ? 'Pon un límite mensual a tus categorías'
-          : over > 0
-          ? over == 1
-                ? '${worst!.budget.category} pasó su tope'
-                : '$over categorías pasaron su tope'
-          : near > 0
-          ? '${worst!.budget.category} está cerca de su tope'
-          : 'Vas dentro de tus ${statuses.length} topes',
-      value: worst == null ? null : '${(worst.ratio * 100).round()} %',
-      alert: worst == null || worst.level == BudgetLevel.ok
-          ? null
-          : budgetColor(context, worst.level),
-      onTap: () => Navigator.of(
-        context,
-      ).push(MaterialPageRoute<void>(builder: (_) => const BudgetsScreen())),
-    );
-  }
 
   static String? _debtNote(RecordProvider<Debt> debts) {
     if (debts.records.isEmpty) return null;
@@ -517,78 +434,6 @@ class _Legend extends StatelessWidget {
         const SizedBox(width: 4),
         Text('Gastos', style: style),
       ],
-    );
-  }
-}
-
-/// Fila de la sección Planificación que abre un módulo.
-class _PlanningRow extends StatelessWidget {
-  const _PlanningRow({
-    super.key,
-    required this.icon,
-    required this.color,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-    this.value,
-    this.alert,
-  });
-
-  final IconData icon;
-  final Color color;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
-  final String? value;
-
-  /// Color del aviso (tope pasado, cobro vencido), si hay uno.
-  final Color? alert;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = AppTokens.of(context);
-    final textTheme = Theme.of(context).textTheme;
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: Row(
-          children: [
-            AccentIcon(icon: icon, color: color),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: textTheme.titleSmall),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: textTheme.bodySmall?.copyWith(
-                      color: alert ?? tokens.textMuted,
-                      fontWeight: alert == null ? null : FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (value case final value?) ...[
-              const SizedBox(width: 8),
-              Text(
-                value,
-                style: textTheme.titleSmall?.copyWith(
-                  fontFeatures: tabularFigures,
-                  color: alert ?? tokens.text,
-                ),
-              ),
-            ],
-            const SizedBox(width: 4),
-            Icon(Icons.chevron_right_rounded, color: tokens.textMuted),
-          ],
-        ),
-      ),
     );
   }
 }

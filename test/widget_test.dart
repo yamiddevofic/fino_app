@@ -52,6 +52,18 @@ class FakeBackupFiles extends BackupFiles {
 Finder navItem(String label) =>
     find.descendant(of: find.byType(NavigationBar), matching: find.text(label));
 
+/// Va a la pestaña Planificación y abre el módulo con la clave [key].
+Future<void> openPlanning(WidgetTester tester, String key) async {
+  await tester.tap(navItem('Plan'));
+  await settle(tester);
+  final row = find.byKey(ValueKey(key));
+  // Al centro, para que la barra de navegación no la tape.
+  await Scrollable.ensureVisible(tester.element(row), alignment: 0.5);
+  await settle(tester);
+  await tester.tap(row);
+  await settle(tester);
+}
+
 void main() {
   setUpAll(() async {
     await initializeDateFormatting('es');
@@ -97,7 +109,14 @@ void main() {
 
     expect(find.text('Resumen'), findsOneWidget);
     expect(find.text('Balance general'), findsOneWidget);
-    for (final label in ['Inicio', 'Ingresos', 'Gastos', 'Deudas', 'Compras']) {
+    for (final label in [
+      'Inicio',
+      'Ingresos',
+      'Gastos',
+      'Deudas',
+      'Compras',
+      'Plan',
+    ]) {
       expect(navItem(label), findsOneWidget);
     }
     expect(find.text('Sin movimientos todavía'), findsOneWidget);
@@ -642,18 +661,12 @@ void main() {
     expect(ants.dy, lessThan(categories.dy));
   });
 
-  testWidgets('agrega una suscripción desde Inicio y registra su pago', (
+  testWidgets('agrega una suscripción desde Planificación y registra su pago', (
     tester,
   ) async {
     await pumpApp(tester);
 
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('open-subscriptions')),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.tap(find.byKey(const ValueKey('open-subscriptions')));
-    await settle(tester);
+    await openPlanning(tester, 'open-subscriptions');
     expect(find.text('Aún no vemos suscripciones'), findsOneWidget);
 
     await tester.tap(find.text('Agregar una a mano'));
@@ -703,14 +716,12 @@ void main() {
     }
     await pumpApp(tester);
 
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('open-subscriptions')),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    expect(find.text(r'$ 45.000/mes'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('open-subscriptions')));
+    // Planificación resume lo que cuesta al mes y el próximo cobro.
+    await tester.tap(navItem('Plan'));
     await settle(tester);
+    expect(find.text('Planificación'), findsOneWidget);
+    expect(find.text(r'$ 45.000/mes'), findsOneWidget);
+    await openPlanning(tester, 'open-subscriptions');
 
     expect(find.textContaining('Encontramos 1 suscripción'), findsOneWidget);
     expect(find.text('Netflix'), findsOneWidget);
@@ -739,19 +750,7 @@ void main() {
   testWidgets('avisa al pasar el tope de una categoría', (tester) async {
     await pumpApp(tester);
 
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('open-budgets')),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    // Al centro, para que la barra de navegación no la tape.
-    await Scrollable.ensureVisible(
-      tester.element(find.byKey(const ValueKey('open-budgets'))),
-      alignment: 0.5,
-    );
-    await settle(tester);
-    await tester.tap(find.byKey(const ValueKey('open-budgets')));
-    await settle(tester);
+    await openPlanning(tester, 'open-budgets');
     await tester.tap(find.text('Agregar tope'));
     await settle(tester);
     await tester.enterText(find.byType(TextFormField).at(0), '100.000');
@@ -763,6 +762,8 @@ void main() {
 
     tester.state<NavigatorState>(find.byType(Navigator).first).pop();
     await settle(tester);
+    // La pestaña Planificación muestra el avance del tope.
+    expect(find.text(r'$ 0 de $ 100.000'), findsOneWidget);
     await tester.tap(navItem('Gastos'));
     await settle(tester);
     await tester.tap(find.text('Agregar gasto'));
