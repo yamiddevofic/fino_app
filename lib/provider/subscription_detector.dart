@@ -85,6 +85,13 @@ final _subscriptionName = RegExp(
   r'suscripcion|membresia|mensualidad)\b',
 );
 
+/// Pagos por uso: créditos, tokens o recargas. Aunque estén en la categoría
+/// de suscripciones no se cobran solos cada ciclo, así que piden los mismos
+/// cobros regulares que cualquier gasto.
+final _payPerUse = RegExp(
+  r'\b(creditos?|tokens?|recargas?|recargue|saldo|top ?up|por uso)\b',
+);
+
 /// Ciclo que dice el nombre ("x3 meses", "anual"), o `null`.
 BillingCycle? _cycleInName(String key) {
   if (RegExp(r'\b(anual|ano|12 meses|x12)\b').hasMatch(key)) {
@@ -142,10 +149,12 @@ List<Subscription> detectSubscriptions(
   for (final MapEntry(:key, value: group) in groups.entries) {
     var charges = group;
     final hinted =
-        _subscriptionName.hasMatch(key) ||
-        charges.any(
-          (c) => _subscriptionCategory.hasMatch(categoryKey(c.category ?? '')),
-        );
+        !_payPerUse.hasMatch(key) &&
+        (_subscriptionName.hasMatch(key) ||
+            charges.any(
+              (c) =>
+                  _subscriptionCategory.hasMatch(categoryKey(c.category ?? '')),
+            ));
     if (charges.length < 2 && !hinted) continue;
     charges.sort((a, b) => a.date!.compareTo(b.date!));
     var cycle = _cycleOfCharges(charges);

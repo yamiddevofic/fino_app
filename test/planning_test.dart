@@ -154,6 +154,9 @@ void main() {
         spent('Spotify', 18500, DateTime(2026, 11, 10)),
         // Ya no se cobra.
         sub('CapCut', 8800, DateTime(2026, 10, 1)),
+        // Pago por uso, aunque esté en la categoría.
+        sub('Creditos en OpenRouter', 39594, DateTime(2026, 11, 5)),
+        sub('Open Router tokens', 36960, DateTime(2026, 11, 10)),
         // Un solo gasto cualquiera no es una suscripción.
         spent('Cine', 30000, DateTime(2026, 11, 20)),
       ], now: now);
