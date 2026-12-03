@@ -173,8 +173,10 @@ void main() {
       expect(byName['Hosting']!.detectedCharges, 1);
       expect(byName['Gemini Pro x3 meses']!.cycle, BillingCycle.quarterly);
       expect(byName['Gemini Pro x3 meses']!.nextCharge, DateTime(2027, 2, 5));
-      expect(byName['Netflix']!.amount, 22134);
-      expect(byName['Netflix']!.nextCharge, DateTime(2026, 12, 22));
+      // El menor es una compra suelta: la suscripción es el de 32.900.
+      expect(byName['Netflix']!.amount, 32900);
+      expect(byName['Netflix']!.nextCharge, DateTime(2026, 12, 5));
+      expect(byName['Netflix']!.detectedCharges, 1);
       expect(byName['Spotify']!.category, 'Entretenimiento');
     });
 
@@ -222,6 +224,11 @@ void main() {
         spent('netflix', 45000, DateTime(2026, 9, 15)),
       ], now);
       expect(old.nextCharge, DateTime(2026, 11, 15));
+      // Una compra suelta con el mismo nombre no es el pago.
+      final extra = withPayments(s, [
+        spent('Netflix', 12000, DateTime(2026, 11, 14)),
+      ], now);
+      expect(extra.nextCharge, DateTime(2026, 11, 15));
     });
 
     test('se guardan, se quitan y se pueden recuperar', () async {

@@ -96,6 +96,23 @@ BillingCycle? _cycleInName(String key) {
   return null;
 }
 
+BillingCycle? _cycleOfCharges(List<Expense> charges) => charges.length < 2
+    ? null
+    : _cycleOf([for (final c in charges) _day(c.date!)]);
+
+/// Los cobros de [charges] cercanos al mayor: el precio de la suscripción.
+List<Expense> _mainCharges(List<Expense> charges) {
+  final top = charges.map((c) => c.amount).reduce((a, b) => a > b ? a : b);
+  return [
+    for (final c in charges)
+      if (c.amount >= top * _paymentShare) c,
+  ];
+}
+
+/// Parte del precio que debe tener un gasto para contar como el cobro de la
+/// suscripción, y no como una compra suelta con el mismo nombre.
+const _paymentShare = .75;
+
 /// Suscripciones que se ven en los gastos: un mismo nombre que se cobra
 /// cada mes, trimestre o año con un monto parecido y que sigue vigente.
 ///
@@ -122,7 +139,8 @@ List<Subscription> detectSubscriptions(
   }
 
   final found = <Subscription>[];
-  for (final MapEntry(:key, value: charges) in groups.entries) {
+  for (final MapEntry(:key, value: group) in groups.entries) {
+    var charges = group;
     final hinted =
         _subscriptionName.hasMatch(key) ||
         charges.any(
@@ -130,10 +148,14 @@ List<Subscription> detectSubscriptions(
         );
     if (charges.length < 2 && !hinted) continue;
     charges.sort((a, b) => a.date!.compareTo(b.date!));
+    var cycle = _cycleOfCharges(charges);
+    if (hinted && cycle == null && charges.length > 1) {
+      // Cobros sin ciclo: la suscripción es el mayor y los menores son
+      // compras sueltas con el mismo nombre (un alquiler, un extra).
+      charges = _mainCharges(charges);
+      cycle = _cycleOfCharges(charges);
+    }
     final last = charges.last;
-    var cycle = charges.length < 2
-        ? null
-        : _cycleOf([for (final c in charges) _day(c.date!)]);
     if (hinted) {
       cycle ??= _cycleInName(key) ?? BillingCycle.monthly;
     } else {
@@ -178,7 +200,8 @@ List<Subscription> detectSubscriptions(
 }
 
 /// [s] con el próximo cobro al día según los gastos con su nombre: si el
-/// usuario registró el pago en Gastos, el cobro ya pasó al siguiente.
+/// usuario registró el pago en Gastos, el cobro ya pasó al siguiente. Un
+/// gasto mucho menor que el precio es una compra suelta, no el pago.
 Subscription withPayments(
   Subscription s,
   Iterable<Expense> expenses,
@@ -190,6 +213,7 @@ Subscription withPayments(
     final date = e.date;
     if (date == null || date.isAfter(now)) continue;
     if (categoryKey(e.name) != key) continue;
+    if (e.amount < s.amount * _paymentShare) continue;
     if (lastPaid == null || date.isAfter(lastPaid)) lastPaid = date;
   }
   if (lastPaid == null) return s;
