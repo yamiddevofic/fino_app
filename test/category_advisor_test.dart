@@ -43,6 +43,48 @@ void main() {
       expect(s.expand((m) => [...m.from, m.into]), isNot(contains('Comida')));
     });
 
+    test('saca los pagos por uso de Suscripciones a una categoría propia', () {
+      final s = adviseCategories(
+        kind: RecordKind.expense,
+        custom: ['Suscripciones'],
+        records: [
+          expense('Creditos en OpenRouter', 'Suscripciones'),
+          expense('Open Router tokens', 'Suscripciones'),
+          // Del mismo servicio aunque el nombre no lo diga.
+          expense('Open Router AI', 'Suscripciones'),
+          expense('Recarga celular', 'Suscripciones'),
+          // Estas sí son suscripciones.
+          expense('Claude', 'Suscripciones'),
+          expense('Plan celular', 'Suscripciones'),
+          // Fuera de la categoría no se toca.
+          expense('Saldo tarjeta', 'Deudas'),
+        ],
+      ).whereType<AssignCategory>().toList();
+
+      expect(
+        {for (final a in s) a.recordName: a.category},
+        {
+          'Creditos en OpenRouter': 'Consumo IA',
+          'Open Router tokens': 'Consumo IA',
+          'Open Router AI': 'Consumo IA',
+          'Recarga celular': 'Pago por uso',
+        },
+      );
+      expect(s.first.current, 'Suscripciones');
+    });
+
+    test('usa la categoría de consumo que ya existe', () {
+      final s = adviseCategories(
+        kind: RecordKind.expense,
+        custom: ['Suscripciones', 'consumo ia'],
+        records: [
+          expense('OpenRouter tokens', 'Suscripciones'),
+          expense('Anthropic API', 'consumo ia'),
+        ],
+      ).whereType<AssignCategory>().single;
+      expect(s.category, 'consumo ia');
+    });
+
     test('prefiere una predefinida como destino', () {
       final merge = adviseCategories(
         kind: RecordKind.expense,

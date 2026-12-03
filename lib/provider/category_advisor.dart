@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:fino_app/models/finance_record.dart';
 import 'package:fino_app/models/record_kind.dart';
 import 'package:fino_app/provider/category_provider.dart';
+import 'package:fino_app/provider/subscription_detector.dart';
 
 /// Modelo de decisión rápido ("Sistema 1") para organizar categorías.
 ///
@@ -147,6 +148,12 @@ List<CategorySuggestion> adviseCategories({
     );
   }
 
+  if (kind == RecordKind.expense) {
+    assigns.addAll(
+      _payPerUseMoves(records, {for (final c in used) finalName(c)}),
+    );
+  }
+
   final merged = {for (final m in merges) ...m.from};
   final unused = [
     for (final c in custom)
@@ -157,6 +164,67 @@ List<CategorySuggestion> adviseCategories({
   ];
 
   return [...merges, ...assigns, ...unused];
+}
+
+/// Pagos de IA por consumo: tokens, créditos de una API.
+final _aiUsage = RegExp(
+  r'\b(tokens?|openrouter|open router|openai|anthropic|api|ia|ai|gpt|llm)\b',
+);
+
+/// Palabras que no dicen de qué servicio es un pago.
+final _filler = RegExp(r'\b(en|de|del|la|el|para|a)\b');
+
+/// Gastos de pago por uso (créditos, tokens, recargas) guardados en una
+/// categoría de suscripciones: no se cobran solos cada mes, así que van en
+/// una categoría propia donde se les puede poner un tope. También mueve los
+/// otros gastos de ese servicio ("Open Router AI" junto a "Créditos en
+/// OpenRouter").
+List<AssignCategory> _payPerUseMoves(
+  Iterable<FinanceRecord> records,
+  Set<String> categories,
+) {
+  final inSubscriptions = [
+    for (final r in records)
+      if (r.id != null && isSubscriptionCategory(r.category)) r,
+  ];
+  String compact(String text) => text.replaceAll(' ', '');
+  final paid = [
+    for (final r in inSubscriptions)
+      if (payPerUseWords.hasMatch(categoryKey(r.name))) r,
+  ];
+  if (paid.isEmpty) return const [];
+  final services = {
+    for (final r in paid)
+      compact(
+        categoryKey(
+          r.name,
+        ).replaceAll(payPerUseWords, ' ').replaceAll(_filler, ' '),
+      ),
+  }..removeWhere((s) => s.length < 4);
+
+  String target(String name) {
+    final wanted = _aiUsage.hasMatch(categoryKey(name))
+        ? 'Consumo IA'
+        : 'Pago por uso';
+    for (final c in categories) {
+      if (categoryKey(c) == categoryKey(wanted)) return c;
+    }
+    return wanted;
+  }
+
+  return [
+    for (final r in inSubscriptions)
+      if (paid.contains(r) ||
+          services.any((s) => compact(categoryKey(r.name)).startsWith(s)))
+        AssignCategory(
+          recordId: r.id!,
+          recordName: r.name,
+          current: r.category,
+          category: target(r.name),
+          confidence: .9,
+          reason: 'Es pago por uso, no una suscripción',
+        ),
+  ];
 }
 
 /// Agrupa las categorías equivalentes: mismo concepto del léxico o nombres
