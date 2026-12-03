@@ -9,6 +9,7 @@ import 'package:fino_app/provider/budgets.dart';
 import 'package:fino_app/provider/record_provider.dart';
 import 'package:fino_app/provider/subscriptions.dart';
 import 'package:fino_app/screen/budgets_screen.dart';
+import 'package:fino_app/screen/search_screen.dart';
 import 'package:fino_app/screen/subscriptions_screen.dart';
 import 'package:fino_app/theme/app_theme.dart';
 import 'package:fino_app/utils/amount.dart';
@@ -291,7 +292,14 @@ class HomeScreen extends StatelessWidget {
       children: [
         ContentWidth(
           maxWidth: wide ? wideContentMaxWidth : contentMaxWidth,
-          child: layout,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SearchBarButton(key: ValueKey('home-search')),
+              const SizedBox(height: 16),
+              layout,
+            ],
+          ),
         ),
       ],
     );

@@ -515,9 +515,7 @@ class _TopBar extends StatelessWidget {
             key: const ValueKey('open-search'),
             tooltip: 'Buscar',
             icon: Icon(Icons.search_rounded, color: tokens.textMuted),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const SearchScreen()),
-            ),
+            onPressed: () => openSearch(context),
           ),
           IconButton(
             tooltip: 'Estadísticas',

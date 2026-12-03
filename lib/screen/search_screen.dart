@@ -27,6 +27,55 @@ const searchExamples = [
 /// Resultados que se dibujan; el resto se resume para no cargar la lista.
 const _maxShown = 100;
 
+/// Abre el buscador.
+void openSearch(BuildContext context) => Navigator.of(
+  context,
+).push(MaterialPageRoute<void>(builder: (_) => const SearchScreen()));
+
+/// Barra que parece un campo de búsqueda y abre el buscador al tocarla.
+class SearchBarButton extends StatelessWidget {
+  const SearchBarButton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    return Semantics(
+      button: true,
+      label: 'Buscar',
+      child: Material(
+        color: tokens.surface.withValues(alpha: 0.8),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: tokens.border),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => openSearch(context),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            child: Row(
+              children: [
+                Icon(Icons.search_rounded, color: tokens.textMuted),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Busca: netflix, comida este mes, más de 50 mil…',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(
+                      context,
+                    ).textTheme.bodyMedium?.copyWith(color: tokens.textMuted),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Busca en las cuatro secciones con frases en lenguaje natural.
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});

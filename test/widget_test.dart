@@ -794,7 +794,9 @@ void main() {
     );
     await pumpApp(tester);
 
-    await tester.tap(find.byKey(const ValueKey('open-search')));
+    // Se abre desde la barra de Resumen y desde la lupa de la barra superior.
+    expect(find.byKey(const ValueKey('open-search')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('home-search')));
     await settle(tester);
     expect(find.text('Prueba con'.toUpperCase()), findsOneWidget);
 
