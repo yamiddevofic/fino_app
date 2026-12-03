@@ -10,6 +10,7 @@ import 'package:fino_app/utils/amount.dart';
 import 'package:fino_app/widgets/amount_field.dart';
 import 'package:fino_app/widgets/charts.dart';
 import 'package:fino_app/widgets/common.dart';
+import 'package:fino_app/widgets/subscription_calendar.dart';
 import 'package:fino_app/widgets/swipe_to_delete.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -32,6 +33,22 @@ String chargeWhen(int days) => switch (days) {
 
 String _chargesText(Subscription s) =>
     s.detectedCharges == 1 ? 'un gasto' : '${s.detectedCharges} gastos';
+
+/// Abre el formulario para crear una suscripción, o para revisar y guardar
+/// [initial], y guarda el resultado.
+Future<void> editSubscription(
+  BuildContext context, [
+  Subscription? initial,
+]) async {
+  final subs = context.read<SubscriptionProvider>();
+  final result = await showModalBottomSheet<Subscription>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (_) => SubscriptionForm(initial: initial),
+  );
+  if (result != null) await subs.put(result);
+}
 
 class SubscriptionsScreen extends StatelessWidget {
   const SubscriptionsScreen({super.key});
@@ -80,6 +97,19 @@ class SubscriptionsScreen extends StatelessWidget {
                     child: _DetectedNote(count: detected, accent: accent),
                   ),
                   const SizedBox(height: 8),
+                ],
+                if (subs.active.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  const SectionLabel('Calendario'),
+                  FadeSlideIn(
+                    index: 1,
+                    child: SubscriptionCalendar(
+                      subscriptions: all,
+                      onOpen: (s) => _edit(context, s),
+                      showMonthList: false,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
                 ],
                 const SizedBox(height: 8),
                 if (all.isEmpty)
@@ -164,16 +194,8 @@ class SubscriptionsScreen extends StatelessWidget {
     );
   }
 
-  Future<void> _edit(BuildContext context, [Subscription? initial]) async {
-    final subs = context.read<SubscriptionProvider>();
-    final result = await showModalBottomSheet<Subscription>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (_) => SubscriptionForm(initial: initial),
-    );
-    if (result != null) await subs.put(result);
-  }
+  Future<void> _edit(BuildContext context, [Subscription? initial]) =>
+      editSubscription(context, initial);
 
   Future<void> _pay(BuildContext context, Subscription s) async {
     final subs = context.read<SubscriptionProvider>();

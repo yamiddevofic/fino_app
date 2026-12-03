@@ -1,7 +1,6 @@
 import 'package:fino_app/models/budget.dart';
 import 'package:fino_app/models/expenses_model.dart';
 import 'package:fino_app/models/record_kind.dart';
-import 'package:fino_app/models/subscription.dart';
 import 'package:fino_app/provider/budgets.dart';
 import 'package:fino_app/provider/record_provider.dart';
 import 'package:fino_app/provider/subscriptions.dart';
@@ -11,6 +10,7 @@ import 'package:fino_app/theme/app_theme.dart';
 import 'package:fino_app/utils/amount.dart';
 import 'package:fino_app/widgets/charts.dart';
 import 'package:fino_app/widgets/common.dart';
+import 'package:fino_app/widgets/subscription_calendar.dart';
 import 'package:fino_app/widgets/wave_card.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -40,8 +40,15 @@ class PlanningScreen extends StatelessWidget {
 
     final summary = [block(_Summary(subs: subs, statuses: statuses))];
     final upcoming = [
-      block(const SectionLabel('Próximos cobros')),
-      block(_Upcoming(due: subs.dueSoon())),
+      block(const SectionLabel('Calendario de cobros')),
+      block(
+        subs.active.isEmpty
+            ? const _NoSubscriptions()
+            : SubscriptionCalendar(
+                subscriptions: subs.all,
+                onOpen: (s) => editSubscription(context, s),
+              ),
+      ),
     ];
     final manage = [
       block(const SectionLabel('Administrar')),
@@ -81,14 +88,14 @@ class PlanningScreen extends StatelessWidget {
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [...summary, gap, ...upcoming, gap, ...manage],
+                  children: [...summary, gap, ...upcoming],
                 ),
               ),
               gap,
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: caps,
+                  children: [...caps, gap, ...manage],
                 ),
               ),
             ],
@@ -258,91 +265,30 @@ class _Summary extends StatelessWidget {
   }
 }
 
-/// Cobros de los próximos 7 días, o los ya vencidos.
-class _Upcoming extends StatelessWidget {
-  const _Upcoming({required this.due});
-
-  final List<Subscription> due;
+/// Sin suscripciones activas, el calendario no tiene nada que mostrar.
+class _NoSubscriptions extends StatelessWidget {
+  const _NoSubscriptions();
 
   @override
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
-    final textTheme = Theme.of(context).textTheme;
-    final accent = subscriptionAccent(context);
-    if (due.isEmpty) {
-      return SectionCard(
-        child: Row(
-          children: [
-            AccentIcon(icon: Icons.event_available_rounded, color: accent),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Text(
-                'No hay cobros en los próximos 7 días.',
-                style: textTheme.bodyMedium?.copyWith(color: tokens.textMuted),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-    final now = DateTime.now();
     return SectionCard(
-      padding: EdgeInsets.zero,
-      child: Column(
+      child: Row(
         children: [
-          for (final (i, s) in due.indexed) ...[
-            if (i > 0) const Divider(indent: 70, height: 1),
-            InkWell(
-              onTap: () => _openSubscriptions(context),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
-                ),
-                child: Row(
-                  children: [
-                    AccentIcon(icon: Icons.autorenew_rounded, color: accent),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            s.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: textTheme.bodyLarge?.copyWith(
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            chargeWhen(s.daysUntil(now)),
-                            style: textTheme.bodySmall?.copyWith(
-                              color: s.daysUntil(now) <= 0
-                                  ? tokens.negative
-                                  : tokens.textMuted,
-                              fontWeight: s.daysUntil(now) <= 0
-                                  ? FontWeight.w600
-                                  : null,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Text(
-                      formatCop(s.amount),
-                      style: textTheme.bodyLarge?.copyWith(
-                        fontWeight: FontWeight.w600,
-                        fontFeatures: tabularFigures,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+          AccentIcon(
+            icon: Icons.calendar_month_rounded,
+            color: subscriptionAccent(context),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Text(
+              'Aquí verás en qué día se cobra cada suscripción. Las '
+              'detectamos solas en tus gastos.',
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(color: tokens.textMuted),
             ),
-          ],
+          ),
         ],
       ),
     );

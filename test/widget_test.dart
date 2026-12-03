@@ -684,6 +684,8 @@ void main() {
     expect(find.text('Netflix'), findsOneWidget);
     expect(find.textContaining(r'$ 45.000'), findsWidgets);
 
+    await tester.ensureVisible(find.byTooltip('Registrar pago de Netflix'));
+    await settle(tester);
     await tester.tap(find.byTooltip('Registrar pago de Netflix'));
     await settle(tester);
     expect(find.textContaining('en Gastos'), findsOneWidget);
@@ -721,6 +723,13 @@ void main() {
     await settle(tester);
     expect(find.text('Planificación'), findsOneWidget);
     expect(find.text(r'$ 45.000/mes'), findsOneWidget);
+    // El calendario lista los cobros del mes y deja ver los siguientes.
+    expect(find.byKey(const ValueKey('calendar-month')), findsOneWidget);
+    expect(find.text('Netflix'), findsOneWidget);
+    await tester.tap(find.byTooltip('Mes siguiente'));
+    await settle(tester);
+    expect(find.text('Netflix'), findsOneWidget);
+    expect(find.text('1 cobro · \$ 45.000'), findsOneWidget);
     await openPlanning(tester, 'open-subscriptions');
 
     expect(find.textContaining('Encontramos 1 suscripción'), findsOneWidget);
@@ -728,6 +737,8 @@ void main() {
     expect(find.byTooltip('Detectada en tus gastos'), findsOneWidget);
 
     // Registrar el pago la pasa al mes siguiente sin guardarla.
+    await tester.ensureVisible(find.byTooltip('Registrar pago de Netflix'));
+    await settle(tester);
     await tester.tap(find.byTooltip('Registrar pago de Netflix'));
     await settle(tester);
     expect(find.text('Próximos cobros'.toUpperCase()), findsNothing);
