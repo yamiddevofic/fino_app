@@ -718,11 +718,10 @@ void main() {
     }
     await pumpApp(tester);
 
-    // Planificación resume lo que cuesta al mes y el próximo cobro.
+    // Planificación muestra los cobros en el calendario.
     await tester.tap(navItem('Plan'));
     await settle(tester);
     expect(find.text('Planificación'), findsOneWidget);
-    expect(find.text(r'$ 45.000/mes'), findsOneWidget);
     // El calendario lista los cobros del mes y deja ver los siguientes.
     expect(find.byKey(const ValueKey('calendar-month')), findsOneWidget);
     expect(find.text('Netflix'), findsOneWidget);
@@ -812,8 +811,9 @@ void main() {
     );
     await pumpApp(tester);
 
-    // Se abre desde la barra de Resumen y desde la lupa de la barra superior.
-    expect(find.byKey(const ValueKey('open-search')), findsOneWidget);
+    // En Resumen se abre desde su barra; la lupa de arriba es para las demás
+    // pestañas.
+    expect(find.byKey(const ValueKey('open-search')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('home-search')));
     await settle(tester);
     expect(find.text('Prueba con'.toUpperCase()), findsOneWidget);

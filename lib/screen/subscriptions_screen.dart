@@ -10,7 +10,6 @@ import 'package:fino_app/utils/amount.dart';
 import 'package:fino_app/widgets/amount_field.dart';
 import 'package:fino_app/widgets/charts.dart';
 import 'package:fino_app/widgets/common.dart';
-import 'package:fino_app/widgets/subscription_calendar.dart';
 import 'package:fino_app/widgets/swipe_to_delete.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -97,19 +96,6 @@ class SubscriptionsScreen extends StatelessWidget {
                     child: _DetectedNote(count: detected, accent: accent),
                   ),
                   const SizedBox(height: 8),
-                ],
-                if (subs.active.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  const SectionLabel('Calendario'),
-                  FadeSlideIn(
-                    index: 1,
-                    child: SubscriptionCalendar(
-                      subscriptions: all,
-                      onOpen: (s) => _edit(context, s),
-                      showMonthList: false,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
                 ],
                 const SizedBox(height: 8),
                 if (all.isEmpty)
@@ -291,7 +277,6 @@ class _Summary extends StatelessWidget {
     final tokens = AppTokens.of(context);
     final textTheme = Theme.of(context).textTheme;
     final active = subs.active;
-    final next = active.isEmpty ? null : active.first;
     return SectionCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -322,36 +307,6 @@ class _Summary extends StatelessWidget {
             ].join(' · '),
             style: textTheme.bodySmall?.copyWith(color: tokens.textMuted),
           ),
-          if (next != null) ...[
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: accent.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.event_rounded, size: 18, color: accent),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Próximo cobro: ${next.name}, '
-                      '${chargeWhen(next.daysUntil(DateTime.now())).toLowerCase()}',
-                      style: textTheme.bodySmall?.copyWith(color: tokens.text),
-                    ),
-                  ),
-                  Text(
-                    formatCop(next.amount),
-                    style: textTheme.bodySmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: tabularFigures,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
         ],
       ),
     );

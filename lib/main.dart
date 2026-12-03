@@ -310,6 +310,8 @@ class _HomeShellState extends State<HomeShell>
           title: destination.title,
           isDark: isDark,
           onToggleTheme: () => widget.onToggleTheme(isDark),
+          // Resumen ya tiene su barra de búsqueda.
+          showSearch: _index != 0,
         ),
         Expanded(
           child: AnimatedBuilder(
@@ -492,11 +494,13 @@ class _TopBar extends StatelessWidget {
     required this.title,
     required this.isDark,
     required this.onToggleTheme,
+    required this.showSearch,
   });
 
   final String title;
   final bool isDark;
   final VoidCallback onToggleTheme;
+  final bool showSearch;
 
   @override
   Widget build(BuildContext context) {
@@ -546,12 +550,13 @@ class _TopBar extends StatelessWidget {
               ),
             ),
           ),
-          IconButton(
-            key: const ValueKey('open-search'),
-            tooltip: 'Buscar',
-            icon: Icon(Icons.search_rounded, color: tokens.textMuted),
-            onPressed: () => openSearch(context),
-          ),
+          if (showSearch)
+            IconButton(
+              key: const ValueKey('open-search'),
+              tooltip: 'Buscar',
+              icon: Icon(Icons.search_rounded, color: tokens.textMuted),
+              onPressed: () => openSearch(context),
+            ),
           IconButton(
             tooltip: 'Estadísticas',
             icon: Icon(Icons.insights_rounded, color: tokens.textMuted),

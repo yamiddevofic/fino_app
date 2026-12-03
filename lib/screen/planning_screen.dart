@@ -8,10 +8,8 @@ import 'package:fino_app/screen/budgets_screen.dart';
 import 'package:fino_app/screen/subscriptions_screen.dart';
 import 'package:fino_app/theme/app_theme.dart';
 import 'package:fino_app/utils/amount.dart';
-import 'package:fino_app/widgets/charts.dart';
 import 'package:fino_app/widgets/common.dart';
 import 'package:fino_app/widgets/subscription_calendar.dart';
-import 'package:fino_app/widgets/wave_card.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -37,10 +35,24 @@ class PlanningScreen extends StatelessWidget {
 
     var section = 0;
     Widget block(Widget child) => FadeSlideIn(index: section++, child: child);
+    // Cada sección abre su módulo desde el título; el detalle (vencidas,
+    // topes superados) ya se ve en el calendario y en las barras.
+    Widget manage(String key, VoidCallback onPressed) => TextButton(
+      key: ValueKey(key),
+      onPressed: onPressed,
+      child: const Text('Administrar'),
+    );
 
-    final summary = [block(_Summary(subs: subs, statuses: statuses))];
-    final upcoming = [
-      block(const SectionLabel('Calendario de cobros')),
+    final calendar = [
+      block(
+        SectionLabel(
+          'Calendario de cobros',
+          trailing: manage(
+            'open-subscriptions',
+            () => _openSubscriptions(context),
+          ),
+        ),
+      ),
       block(
         subs.active.isEmpty
             ? const _NoSubscriptions()
@@ -50,31 +62,11 @@ class PlanningScreen extends StatelessWidget {
               ),
       ),
     ];
-    final manage = [
-      block(const SectionLabel('Administrar')),
-      block(
-        SectionCard(
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          child: Column(
-            children: [
-              _subscriptionsRow(context, subs),
-              const Divider(indent: 70, height: 1),
-              _budgetsRow(context, statuses),
-            ],
-          ),
-        ),
-      ),
-    ];
     final caps = [
       block(
         SectionLabel(
           'Topes del mes',
-          trailing: statuses.isEmpty
-              ? null
-              : TextButton(
-                  onPressed: () => _openBudgets(context),
-                  child: const Text('Ver todos'),
-                ),
+          trailing: manage('open-budgets', () => _openBudgets(context)),
         ),
       ),
       block(_Caps(statuses: statuses)),
@@ -88,29 +80,21 @@ class PlanningScreen extends StatelessWidget {
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [...summary, gap, ...upcoming],
+                  children: calendar,
                 ),
               ),
               gap,
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [...caps, gap, ...manage],
+                  children: caps,
                 ),
               ),
             ],
           )
         : Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ...summary,
-              gap,
-              ...upcoming,
-              gap,
-              ...caps,
-              gap,
-              ...manage,
-            ],
+            children: [...calendar, gap, ...caps],
           );
 
     final horizontal = wide ? 32.0 : 20.0;
@@ -127,140 +111,6 @@ class PlanningScreen extends StatelessWidget {
           child: layout,
         ),
       ],
-    );
-  }
-
-  Widget _subscriptionsRow(BuildContext context, SubscriptionProvider subs) {
-    final due = subs.dueSoon();
-    final active = subs.active;
-    return _PlanningRow(
-      key: const ValueKey('open-subscriptions'),
-      icon: Icons.autorenew_rounded,
-      color: subscriptionAccent(context),
-      title: 'Suscripciones',
-      subtitle: active.isEmpty
-          ? 'Las detectamos en tus gastos'
-          : due.isNotEmpty
-          ? '${due.first.name}: ${chargeWhen(due.first.daysUntil(DateTime.now())).toLowerCase()}'
-          : '${active.length} activas',
-      value: active.isEmpty ? null : '${formatCop(subs.monthlyTotal)}/mes',
-      alert: due.any((s) => s.daysUntil(DateTime.now()) <= 0)
-          ? AppTokens.of(context).negative
-          : null,
-      onTap: () => _openSubscriptions(context),
-    );
-  }
-
-  Widget _budgetsRow(BuildContext context, List<BudgetStatus> statuses) {
-    final over = statuses.where((s) => s.level == BudgetLevel.over).length;
-    final near = statuses.where((s) => s.level == BudgetLevel.near).length;
-    final worst = statuses.isEmpty ? null : statuses.first;
-    return _PlanningRow(
-      key: const ValueKey('open-budgets'),
-      icon: Icons.speed_rounded,
-      color: RecordKind.expense.accent(context),
-      title: 'Topes de gasto',
-      subtitle: statuses.isEmpty
-          ? 'Pon un límite mensual a tus categorías'
-          : over > 0
-          ? over == 1
-                ? '${worst!.budget.category} pasó su tope'
-                : '$over categorías pasaron su tope'
-          : near > 0
-          ? '${worst!.budget.category} está cerca de su tope'
-          : 'Vas dentro de tus ${statuses.length} topes',
-      value: worst == null ? null : '${(worst.ratio * 100).round()} %',
-      alert: worst == null || worst.level == BudgetLevel.ok
-          ? null
-          : budgetColor(context, worst.level),
-      onTap: () => _openBudgets(context),
-    );
-  }
-}
-
-/// Lo comprometido cada mes en suscripciones y cómo van los topes.
-class _Summary extends StatelessWidget {
-  const _Summary({required this.subs, required this.statuses});
-
-  final SubscriptionProvider subs;
-  final List<BudgetStatus> statuses;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = AppTokens.of(context);
-    final textTheme = Theme.of(context).textTheme;
-    final active = subs.active.length;
-    final spent = statuses.fold<double>(0, (sum, s) => sum + s.spent);
-    final limit = statuses.fold<double>(0, (sum, s) => sum + s.budget.limit);
-    final over = statuses.where((s) => s.level == BudgetLevel.over).length;
-
-    Widget stat(String label, Widget value, String note, {Color? noteColor}) =>
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(label, style: textTheme.labelMedium),
-            const SizedBox(height: 6),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: value,
-            ),
-            const SizedBox(height: 4),
-            Text(
-              note,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: textTheme.bodySmall?.copyWith(
-                color: noteColor ?? tokens.textMuted,
-                fontWeight: noteColor == null ? null : FontWeight.w600,
-              ),
-            ),
-          ],
-        );
-
-    return WaveCard(
-      accent: tokens.brand,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: stat(
-              'Suscripciones',
-              AnimatedAmount(
-                value: subs.monthlyTotal,
-                style: textTheme.headlineSmall?.copyWith(
-                  color: subscriptionAccent(context),
-                ),
-              ),
-              active == 0
-                  ? 'Ninguna activa'
-                  : '${active == 1 ? '1 activa' : '$active activas'} · al mes',
-            ),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: stat(
-              'Gastado en topes',
-              AnimatedAmount(
-                value: spent,
-                style: textTheme.headlineSmall?.copyWith(
-                  color: over > 0
-                      ? tokens.negative
-                      : RecordKind.expense.accent(context),
-                ),
-              ),
-              statuses.isEmpty
-                  ? 'Sin topes definidos'
-                  : over > 0
-                  ? over == 1
-                        ? '1 tope superado'
-                        : '$over topes superados'
-                  : 'de ${formatCop(limit)}',
-              noteColor: over > 0 ? tokens.negative : null,
-            ),
-          ),
-        ],
-      ),
     );
   }
 }
@@ -399,78 +249,6 @@ class _Caps extends StatelessWidget {
               ),
             ),
         ],
-      ),
-    );
-  }
-}
-
-/// Fila que abre un módulo de planificación.
-class _PlanningRow extends StatelessWidget {
-  const _PlanningRow({
-    super.key,
-    required this.icon,
-    required this.color,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-    this.value,
-    this.alert,
-  });
-
-  final IconData icon;
-  final Color color;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
-  final String? value;
-
-  /// Color del aviso (tope pasado, cobro vencido), si hay uno.
-  final Color? alert;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = AppTokens.of(context);
-    final textTheme = Theme.of(context).textTheme;
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: Row(
-          children: [
-            AccentIcon(icon: icon, color: color),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: textTheme.titleSmall),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: textTheme.bodySmall?.copyWith(
-                      color: alert ?? tokens.textMuted,
-                      fontWeight: alert == null ? null : FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (value case final value?) ...[
-              const SizedBox(width: 8),
-              Text(
-                value,
-                style: textTheme.titleSmall?.copyWith(
-                  fontFeatures: tabularFigures,
-                  color: alert ?? tokens.text,
-                ),
-              ),
-            ],
-            const SizedBox(width: 4),
-            Icon(Icons.chevron_right_rounded, color: tokens.textMuted),
-          ],
-        ),
       ),
     );
   }

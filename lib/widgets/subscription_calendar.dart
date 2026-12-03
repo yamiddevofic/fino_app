@@ -23,17 +23,12 @@ class SubscriptionCalendar extends StatefulWidget {
     super.key,
     required this.subscriptions,
     required this.onOpen,
-    this.showMonthList = true,
   });
 
   final List<Subscription> subscriptions;
 
   /// Al tocar un cobro de la lista.
   final ValueChanged<Subscription> onOpen;
-
-  /// Si bajo el calendario se listan todos los cobros del mes. Sin ella solo
-  /// se listan los del día elegido.
-  final bool showMonthList;
 
   @override
   State<SubscriptionCalendar> createState() => _SubscriptionCalendarState();
@@ -243,9 +238,7 @@ class _SubscriptionCalendarState extends State<SubscriptionCalendar> {
 
     final listed = _selected != null
         ? byDay[_selected!.day] ?? const <CalendarCharge>[]
-        : widget.showMonthList
-        ? charges
-        : const <CalendarCharge>[];
+        : charges;
 
     return SectionCard(
       padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
@@ -269,7 +262,7 @@ class _SubscriptionCalendarState extends State<SubscriptionCalendar> {
                 now: today,
                 onTap: () => widget.onOpen(c.subscription),
               ),
-          ] else if (charges.isEmpty) ...[
+          ] else ...[
             const SizedBox(height: 4),
             Padding(
               padding: const EdgeInsets.all(8),
