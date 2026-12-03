@@ -116,12 +116,8 @@ class _SearchBarButtonState extends State<SearchBarButton> {
   void initState() {
     super.initState();
     _timer = Timer.periodic(const Duration(milliseconds: 3200), (_) {
-      // Quieta mientras otra pestaña la tapa o si se pidió menos movimiento.
-      if (!mounted ||
-          !TickerMode.valuesOf(context).enabled ||
-          MediaQuery.disableAnimationsOf(context)) {
-        return;
-      }
+      // Quieta si se pidió menos movimiento.
+      if (!mounted || MediaQuery.disableAnimationsOf(context)) return;
       setState(() => _example = (_example + 1) % _examples.length);
     });
   }
