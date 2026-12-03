@@ -744,6 +744,12 @@ void main() {
       200,
       scrollable: find.byType(Scrollable).first,
     );
+    // Al centro, para que la barra de navegación no la tape.
+    await Scrollable.ensureVisible(
+      tester.element(find.byKey(const ValueKey('open-budgets'))),
+      alignment: 0.5,
+    );
+    await settle(tester);
     await tester.tap(find.byKey(const ValueKey('open-budgets')));
     await settle(tester);
     await tester.tap(find.text('Agregar tope'));

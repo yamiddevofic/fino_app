@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fino_app/models/buys_model.dart';
 import 'package:fino_app/models/debts_model.dart';
 import 'package:fino_app/models/expenses_model.dart';
@@ -32,42 +34,178 @@ void openSearch(BuildContext context) => Navigator.of(
   context,
 ).push(MaterialPageRoute<void>(builder: (_) => const SearchScreen()));
 
-/// Barra que parece un campo de búsqueda y abre el buscador al tocarla.
-class SearchBarButton extends StatelessWidget {
+/// Morado del degradado de la marca, el mismo de Fip.
+const _violet = Color(0xFF7C3AED);
+
+/// Alto de la barra y del campo de búsqueda: el mismo en Resumen y en el
+/// buscador para que abrirlo se sienta continuo.
+const _barHeight = 56.0;
+
+/// Lupa dentro de un círculo con el degradado de la marca.
+class _SearchOrb extends StatelessWidget {
+  const _SearchOrb();
+
+  @override
+  Widget build(BuildContext context) {
+    final brand = AppTokens.of(context).brand;
+    return Container(
+      width: 40,
+      height: 40,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [brand, _violet],
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: brand.withValues(alpha: 0.3),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: const Icon(Icons.search_rounded, color: Colors.white, size: 22),
+    );
+  }
+}
+
+/// Borde y sombra de la barra y del campo: píldora con un brillo de la
+/// marca.
+BoxDecoration _pillDecoration(AppTokens tokens, {bool focused = false}) =>
+    BoxDecoration(
+      color: tokens.surface,
+      borderRadius: BorderRadius.circular(_barHeight / 2),
+      border: Border.all(
+        color: tokens.brand.withValues(alpha: focused ? 0.7 : 0.3),
+        width: focused ? 1.5 : 1,
+      ),
+      boxShadow: [
+        BoxShadow(
+          color: tokens.brand.withValues(alpha: 0.12),
+          blurRadius: 20,
+          offset: const Offset(0, 4),
+        ),
+      ],
+    );
+
+/// Barra de búsqueda de Resumen: se ve como un buscador y muestra, uno a
+/// uno, ejemplos de lo que se puede escribir. Al tocarla abre el buscador.
+class SearchBarButton extends StatefulWidget {
   const SearchBarButton({super.key});
+
+  @override
+  State<SearchBarButton> createState() => _SearchBarButtonState();
+}
+
+class _SearchBarButtonState extends State<SearchBarButton> {
+  /// Ejemplos de la barra, sin "Netflix" solo, que no explica nada.
+  static const _examples = [
+    'comida este mes',
+    'más de 50 mil',
+    'netflix de noviembre',
+    'deudas pendientes',
+    'gastos del mes pasado',
+  ];
+
+  Timer? _timer;
+  var _example = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(milliseconds: 3200), (_) {
+      // Quieta mientras otra pestaña la tapa o si se pidió menos movimiento.
+      if (!mounted ||
+          !TickerMode.valuesOf(context).enabled ||
+          MediaQuery.disableAnimationsOf(context)) {
+        return;
+      }
+      setState(() => _example = (_example + 1) % _examples.length);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final tokens = AppTokens.of(context);
+    final textTheme = Theme.of(context).textTheme;
     return Semantics(
       button: true,
-      label: 'Buscar',
-      child: Material(
-        color: tokens.surface.withValues(alpha: 0.8),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(color: tokens.border),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () => openSearch(context),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            child: Row(
-              children: [
-                Icon(Icons.search_rounded, color: tokens.textMuted),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    'Busca: netflix, comida este mes, más de 50 mil…',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(
-                      context,
-                    ).textTheme.bodyMedium?.copyWith(color: tokens.textMuted),
-                  ),
+      label: 'Buscar en tus movimientos',
+      excludeSemantics: true,
+      child: DecoratedBox(
+        decoration: _pillDecoration(tokens),
+        child: Material(
+          type: MaterialType.transparency,
+          shape: const StadiumBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => openSearch(context),
+            child: SizedBox(
+              height: _barHeight,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 8, right: 18),
+                child: Row(
+                  children: [
+                    const _SearchOrb(),
+                    const SizedBox(width: 12),
+                    Text(
+                      'Buscar',
+                      style: textTheme.bodyLarge?.copyWith(
+                        color: tokens.text,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: ClipRect(
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 380),
+                          switchInCurve: Curves.easeOutCubic,
+                          switchOutCurve: Curves.easeInCubic,
+                          layoutBuilder: (current, previous) => Stack(
+                            alignment: Alignment.centerLeft,
+                            children: [...previous, ?current],
+                          ),
+                          transitionBuilder: (child, animation) =>
+                              FadeTransition(
+                                opacity: animation,
+                                child: SlideTransition(
+                                  position: Tween(
+                                    begin: const Offset(0, 0.6),
+                                    end: Offset.zero,
+                                  ).animate(animation),
+                                  child: child,
+                                ),
+                              ),
+                          child: Text(
+                            '«${_examples[_example]}»',
+                            key: ValueKey(_example),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.bodyMedium?.copyWith(
+                              color: tokens.textMuted,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Icon(
+                      Icons.auto_awesome_rounded,
+                      size: 18,
+                      color: tokens.brand,
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ),
@@ -136,22 +274,39 @@ class _SearchScreenState extends State<SearchScreen> {
         : searchRecords(records, query);
     final bottom = MediaQuery.paddingOf(context).bottom;
 
-    final field = TextField(
-      key: const ValueKey('search-field'),
-      controller: _controller,
-      autofocus: true,
-      textInputAction: TextInputAction.search,
-      onChanged: (_) => setState(() {}),
-      decoration: InputDecoration(
-        hintText: 'Netflix, comida en octubre, más de 50 mil…',
-        prefixIcon: Icon(Icons.search_rounded, color: tokens.textMuted),
-        suffixIcon: _controller.text.isEmpty
-            ? null
-            : IconButton(
-                tooltip: 'Borrar',
-                icon: Icon(Icons.close_rounded, color: tokens.textMuted),
-                onPressed: () => _search(''),
-              ),
+    final pill = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(_barHeight / 2),
+      borderSide: BorderSide.none,
+    );
+    final field = DecoratedBox(
+      decoration: _pillDecoration(tokens, focused: true),
+      child: TextField(
+        key: const ValueKey('search-field'),
+        controller: _controller,
+        autofocus: true,
+        textInputAction: TextInputAction.search,
+        onChanged: (_) => setState(() {}),
+        style: textTheme.bodyLarge,
+        decoration: InputDecoration(
+          hintText: 'Escribe lo que buscas…',
+          filled: false,
+          border: pill,
+          enabledBorder: pill,
+          focusedBorder: pill,
+          contentPadding: const EdgeInsets.symmetric(vertical: 18),
+          prefixIcon: const Padding(
+            padding: EdgeInsets.only(left: 8, right: 12),
+            child: _SearchOrb(),
+          ),
+          prefixIconConstraints: const BoxConstraints(minHeight: _barHeight),
+          suffixIcon: _controller.text.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: 'Borrar',
+                  icon: Icon(Icons.close_rounded, color: tokens.textMuted),
+                  onPressed: () => _search(''),
+                ),
+        ),
       ),
     );
 
@@ -165,7 +320,7 @@ class _SearchScreenState extends State<SearchScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 field,
-                const SizedBox(height: 16),
+                const SizedBox(height: 20),
                 if (query.isEmpty)
                   _Examples(onPick: _search)
                 else ...[
@@ -246,7 +401,19 @@ class _Examples extends StatelessWidget {
           children: [
             for (final example in searchExamples)
               ActionChip(
+                avatar: Icon(
+                  Icons.north_west_rounded,
+                  size: 16,
+                  color: tokens.brand,
+                ),
                 label: Text(example),
+                labelStyle: TextStyle(
+                  color: tokens.text,
+                  fontWeight: FontWeight.w500,
+                ),
+                backgroundColor: tokens.brand.withValues(alpha: 0.08),
+                side: BorderSide(color: tokens.brand.withValues(alpha: 0.22)),
+                shape: const StadiumBorder(),
                 onPressed: () => onPick(example),
               ),
           ],
