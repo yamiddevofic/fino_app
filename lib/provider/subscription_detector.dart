@@ -71,11 +71,38 @@ BillingCycle? _cycleOf(List<DateTime> dates) {
   return null;
 }
 
+/// Categorías de gasto que el usuario usa para sus suscripciones.
+final _subscriptionCategory = RegExp(r'suscrip|subscri|membres|streaming');
+
+/// Servicios que casi siempre se cobran por suscripción, y palabras del
+/// nombre que lo dicen.
+final _subscriptionName = RegExp(
+  r'\b(netflix|spotify|deezer|disney|hbo|prime video|amazon prime|'
+  r'youtube premium|youtube music|apple music|apple tv|icloud|google one|'
+  r'gemini|chatgpt|claude|copilot|midjourney|capcut|canva|adobe|'
+  r'microsoft 365|office 365|game pass|playstation plus|ps plus|'
+  r'crunchyroll|paramount|mubi|vix|duolingo|dropbox|notion|'
+  r'suscripcion|membresia|mensualidad)\b',
+);
+
+/// Ciclo que dice el nombre ("x3 meses", "anual"), o `null`.
+BillingCycle? _cycleInName(String key) {
+  if (RegExp(r'\b(anual|ano|12 meses|x12)\b').hasMatch(key)) {
+    return BillingCycle.yearly;
+  }
+  if (RegExp(r'\b(trimestral|3 meses|x3)\b').hasMatch(key)) {
+    return BillingCycle.quarterly;
+  }
+  return null;
+}
+
 /// Suscripciones que se ven en los gastos: un mismo nombre que se cobra
 /// cada mes, trimestre o año con un monto parecido y que sigue vigente.
 ///
 /// Una mensual pide tres cobros, o dos con el mismo monto; una trimestral o
-/// anual, dos. Los nombres de [skip] (con [categoryKey]) no se revisan: son
+/// anual, dos. Basta un cobro si el gasto está en una categoría de
+/// suscripciones o es un servicio conocido (Netflix, Spotify...): entonces
+/// el ciclo sale de las fechas, del nombre o es mensual. Los nombres de [skip] (con [categoryKey]) no se revisan: son
 /// las suscripciones guardadas y las que el usuario quitó.
 List<Subscription> detectSubscriptions(
   Iterable<Expense> expenses, {
@@ -96,23 +123,33 @@ List<Subscription> detectSubscriptions(
 
   final found = <Subscription>[];
   for (final MapEntry(:key, value: charges) in groups.entries) {
-    if (charges.length < 2) continue;
+    final hinted =
+        _subscriptionName.hasMatch(key) ||
+        charges.any(
+          (c) => _subscriptionCategory.hasMatch(categoryKey(c.category ?? '')),
+        );
+    if (charges.length < 2 && !hinted) continue;
     charges.sort((a, b) => a.date!.compareTo(b.date!));
-    final cycle = _cycleOf([for (final c in charges) _day(c.date!)]);
-    if (cycle == null) continue;
-
     final last = charges.last;
-    // El precio puede subir un poco, pero no variar como un mercado.
-    if (charges.any(
-      (c) => (c.amount - last.amount).abs() > last.amount * .25,
-    )) {
-      continue;
-    }
-    final sameAmount = charges.every(
-      (c) => (c.amount - last.amount).abs() <= last.amount * .02,
-    );
-    if (cycle == BillingCycle.monthly && charges.length < 3 && !sameAmount) {
-      continue;
+    var cycle = charges.length < 2
+        ? null
+        : _cycleOf([for (final c in charges) _day(c.date!)]);
+    if (hinted) {
+      cycle ??= _cycleInName(key) ?? BillingCycle.monthly;
+    } else {
+      if (cycle == null) continue;
+      // El precio puede subir un poco, pero no variar como un mercado.
+      if (charges.any(
+        (c) => (c.amount - last.amount).abs() > last.amount * .25,
+      )) {
+        continue;
+      }
+      final sameAmount = charges.every(
+        (c) => (c.amount - last.amount).abs() <= last.amount * .02,
+      );
+      if (cycle == BillingCycle.monthly && charges.length < 3 && !sameAmount) {
+        continue;
+      }
     }
 
     // Si dejó de aparecer, se canceló.

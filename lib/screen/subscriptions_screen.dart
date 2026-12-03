@@ -30,6 +30,9 @@ String chargeWhen(int days) => switch (days) {
   _ => 'En $days días',
 };
 
+String _chargesText(Subscription s) =>
+    s.detectedCharges == 1 ? 'un gasto' : '${s.detectedCharges} gastos';
+
 class SubscriptionsScreen extends StatelessWidget {
   const SubscriptionsScreen({super.key});
 
@@ -556,8 +559,8 @@ class _SubscriptionFormState extends State<SubscriptionForm> {
               if (_detected) ...[
                 const SizedBox(height: 4),
                 Text(
-                  'La encontramos en ${widget.initial!.detectedCharges} '
-                  'gastos con este nombre. Revisa los datos y guárdala.',
+                  'La encontramos en ${_chargesText(widget.initial!)} '
+                  'con este nombre. Revisa los datos y guárdala.',
                   style: textTheme.bodySmall?.copyWith(color: tokens.textMuted),
                 ),
               ],

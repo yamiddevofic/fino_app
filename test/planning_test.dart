@@ -136,6 +136,48 @@ void main() {
       expect(byName['Dominio']!.nextCharge, DateTime(2027, 12, 1));
     });
 
+    test('con poco historial usa la categoría y los servicios conocidos', () {
+      Expense sub(String name, double amount, DateTime date) => Expense(
+        name: name,
+        amount: amount,
+        date: date,
+        category: 'Suscripciones',
+      );
+      final found = detectSubscriptions([
+        // Un solo cobro en la categoría de suscripciones.
+        sub('Hosting', 37960, DateTime(2026, 11, 4)),
+        sub('Gemini Pro x3 meses', 20000, DateTime(2026, 11, 5)),
+        // Dos cobros seguidos que no forman un ciclo.
+        sub('Netflix', 32900, DateTime(2026, 11, 5)),
+        sub('Netflix', 22134, DateTime(2026, 11, 22)),
+        // Un servicio conocido fuera de la categoría.
+        spent('Spotify', 18500, DateTime(2026, 11, 10)),
+        // Ya no se cobra.
+        sub('CapCut', 8800, DateTime(2026, 10, 1)),
+        // Un solo gasto cualquiera no es una suscripción.
+        spent('Cine', 30000, DateTime(2026, 11, 20)),
+      ], now: now);
+
+      final byName = {for (final s in found) s.name: s};
+      expect(
+        byName.keys,
+        unorderedEquals([
+          'Hosting',
+          'Gemini Pro x3 meses',
+          'Netflix',
+          'Spotify',
+        ]),
+      );
+      expect(byName['Hosting']!.cycle, BillingCycle.monthly);
+      expect(byName['Hosting']!.nextCharge, DateTime(2026, 12, 4));
+      expect(byName['Hosting']!.detectedCharges, 1);
+      expect(byName['Gemini Pro x3 meses']!.cycle, BillingCycle.quarterly);
+      expect(byName['Gemini Pro x3 meses']!.nextCharge, DateTime(2027, 2, 5));
+      expect(byName['Netflix']!.amount, 22134);
+      expect(byName['Netflix']!.nextCharge, DateTime(2026, 12, 22));
+      expect(byName['Spotify']!.category, 'Entretenimiento');
+    });
+
     test('ignora compras frecuentes, montos que cambian y lo cancelado', () {
       final found = detectSubscriptions([
         // Cada semana: no es una suscripción.
