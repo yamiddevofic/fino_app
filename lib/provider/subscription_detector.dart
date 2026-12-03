@@ -1,0 +1,161 @@
+import 'package:fino_app/models/expenses_model.dart';
+import 'package:fino_app/models/subscription.dart';
+import 'package:fino_app/provider/category_provider.dart';
+
+/// Monto mínimo de un cobro para considerarlo una suscripción.
+const minSubscriptionCharge = 2000.0;
+
+/// Días que se revisan hacia atrás: algo más de un año, para ver dos cobros
+/// de una suscripción anual.
+const _lookbackDays = 400;
+
+/// Largo de cada ciclo en días y cuánto se puede correr un cobro (pagos o
+/// registros hechos unos días antes o después).
+const _cycleDays = {
+  BillingCycle.monthly: 30.44,
+  BillingCycle.quarterly: 91.31,
+  BillingCycle.yearly: 365.25,
+};
+const _toleranceDays = {
+  BillingCycle.monthly: 5,
+  BillingCycle.quarterly: 10,
+  BillingCycle.yearly: 15,
+};
+
+DateTime _day(DateTime d) => DateTime(d.year, d.month, d.day);
+
+/// Fecha con el día [day] en el mes [month] de [year], recortado al último
+/// día de ese mes.
+DateTime _onDay(int year, int month, int day) {
+  final lastDay = DateTime(year, month + 1, 0).day;
+  return DateTime(year, month, day.clamp(1, lastDay));
+}
+
+/// Cobro que sigue a un pago hecho en [paid]: el pago cubre el cobro de [s]
+/// más cercano a esa fecha, y el siguiente llega un ciclo después.
+DateTime chargeAfterPayment(Subscription s, DateTime paid) {
+  final day = _day(paid);
+  var covered = _onDay(day.year, day.month, s.chargeDay);
+  for (final shift in [-1, 1]) {
+    final other = _onDay(day.year, day.month + shift, s.chargeDay);
+    if (other.difference(day).inDays.abs() <
+        covered.difference(day).inDays.abs()) {
+      covered = other;
+    }
+  }
+  return _onDay(covered.year, covered.month + s.cycle.months, s.chargeDay);
+}
+
+/// Ciclo en que se repiten las fechas [dates] (ordenadas), o `null`. Se
+/// admiten meses sin registrar (un salto de dos ciclos), pero no cobros más
+/// seguidos que el ciclo.
+BillingCycle? _cycleOf(List<DateTime> dates) {
+  final gaps = [
+    for (var i = 1; i < dates.length; i++)
+      dates[i].difference(dates[i - 1]).inDays,
+  ];
+  for (final cycle in BillingCycle.values) {
+    final days = _cycleDays[cycle]!, tolerance = _toleranceDays[cycle]!;
+    var exact = 0, skipped = 0;
+    var fits = true;
+    for (final gap in gaps) {
+      final n = (gap / days).round();
+      if (n < 1 || (gap - n * days).abs() > tolerance * n) {
+        fits = false;
+        break;
+      }
+      n == 1 ? exact++ : skipped++;
+    }
+    if (fits && exact > 0 && exact >= skipped) return cycle;
+  }
+  return null;
+}
+
+/// Suscripciones que se ven en los gastos: un mismo nombre que se cobra
+/// cada mes, trimestre o año con un monto parecido y que sigue vigente.
+///
+/// Una mensual pide tres cobros, o dos con el mismo monto; una trimestral o
+/// anual, dos. Los nombres de [skip] (con [categoryKey]) no se revisan: son
+/// las suscripciones guardadas y las que el usuario quitó.
+List<Subscription> detectSubscriptions(
+  Iterable<Expense> expenses, {
+  required DateTime now,
+  Set<String> skip = const {},
+}) {
+  final today = _day(now);
+  final from = today.subtract(const Duration(days: _lookbackDays));
+  final groups = <String, List<Expense>>{};
+  for (final e in expenses) {
+    final date = e.date;
+    if (date == null || date.isAfter(now) || date.isBefore(from)) continue;
+    if (e.amount < minSubscriptionCharge || e.pricePending) continue;
+    final key = categoryKey(e.name);
+    if (key.isEmpty || skip.contains(key)) continue;
+    groups.putIfAbsent(key, () => []).add(e);
+  }
+
+  final found = <Subscription>[];
+  for (final MapEntry(:key, value: charges) in groups.entries) {
+    if (charges.length < 2) continue;
+    charges.sort((a, b) => a.date!.compareTo(b.date!));
+    final cycle = _cycleOf([for (final c in charges) _day(c.date!)]);
+    if (cycle == null) continue;
+
+    final last = charges.last;
+    // El precio puede subir un poco, pero no variar como un mercado.
+    if (charges.any(
+      (c) => (c.amount - last.amount).abs() > last.amount * .25,
+    )) {
+      continue;
+    }
+    final sameAmount = charges.every(
+      (c) => (c.amount - last.amount).abs() <= last.amount * .02,
+    );
+    if (cycle == BillingCycle.monthly && charges.length < 3 && !sameAmount) {
+      continue;
+    }
+
+    // Si dejó de aparecer, se canceló.
+    final lastDate = _day(last.date!);
+    final idle = today.difference(lastDate).inDays;
+    if (idle > _cycleDays[cycle]! * 1.5 + _toleranceDays[cycle]!) continue;
+
+    found.add(
+      Subscription(
+        id: 'auto:$key',
+        name: last.name.trim(),
+        amount: last.amount,
+        cycle: cycle,
+        nextCharge: _onDay(
+          lastDate.year,
+          lastDate.month + cycle.months,
+          lastDate.day,
+        ),
+        billingDay: lastDate.day,
+        category: last.category,
+        detectedCharges: charges.length,
+      ),
+    );
+  }
+  return found;
+}
+
+/// [s] con el próximo cobro al día según los gastos con su nombre: si el
+/// usuario registró el pago en Gastos, el cobro ya pasó al siguiente.
+Subscription withPayments(
+  Subscription s,
+  Iterable<Expense> expenses,
+  DateTime now,
+) {
+  final key = categoryKey(s.name);
+  DateTime? lastPaid;
+  for (final e in expenses) {
+    final date = e.date;
+    if (date == null || date.isAfter(now)) continue;
+    if (categoryKey(e.name) != key) continue;
+    if (lastPaid == null || date.isAfter(lastPaid)) lastPaid = date;
+  }
+  if (lastPaid == null) return s;
+  final next = chargeAfterPayment(s, lastPaid);
+  return next.isAfter(s.nextCharge) ? s.copyWith(nextCharge: next) : s;
+}

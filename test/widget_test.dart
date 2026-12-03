@@ -654,9 +654,9 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('open-subscriptions')));
     await settle(tester);
-    expect(find.text('Sin suscripciones'), findsOneWidget);
+    expect(find.text('Aún no vemos suscripciones'), findsOneWidget);
 
-    await tester.tap(find.text('Agregar suscripción'));
+    await tester.tap(find.text('Agregar una a mano'));
     await settle(tester);
     await tester.enterText(find.byType(TextFormField).at(0), '45.000');
     await tester.enterText(
@@ -683,6 +683,57 @@ void main() {
     await tester.tap(navItem('Gastos'));
     await settle(tester);
     expect(find.text('Netflix'), findsOneWidget);
+  });
+
+  testWidgets('detecta las suscripciones en los gastos y se pueden guardar', (
+    tester,
+  ) async {
+    final now = DateTime.now();
+    final day = now.day.clamp(1, 28);
+    final expenses = Hive.box<Expense>(RecordKind.expense.boxName);
+    for (final back in [3, 2, 1]) {
+      await expenses.add(
+        Expense(
+          name: 'Netflix',
+          amount: 45000,
+          date: DateTime(now.year, now.month - back, day),
+          category: 'Entretenimiento',
+        ),
+      );
+    }
+    await pumpApp(tester);
+
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('open-subscriptions')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text(r'$ 45.000/mes'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('open-subscriptions')));
+    await settle(tester);
+
+    expect(find.textContaining('Encontramos 1 suscripción'), findsOneWidget);
+    expect(find.text('Netflix'), findsOneWidget);
+    expect(find.byTooltip('Detectada en tus gastos'), findsOneWidget);
+
+    // Registrar el pago la pasa al mes siguiente sin guardarla.
+    await tester.tap(find.byTooltip('Registrar pago de Netflix'));
+    await settle(tester);
+    expect(find.text('Próximos cobros'.toUpperCase()), findsNothing);
+    expect(find.byTooltip('Detectada en tus gastos'), findsOneWidget);
+
+    await tester.tap(find.text('Netflix'));
+    await settle(tester);
+    expect(find.text('Suscripción detectada'), findsOneWidget);
+    final save = find.widgetWithText(FilledButton, 'Guardar');
+    await tester.ensureVisible(save);
+    await tester.pumpAndSettle();
+    await tester.tap(save);
+    await settle(tester);
+
+    expect(find.text('Netflix'), findsOneWidget);
+    expect(find.byTooltip('Detectada en tus gastos'), findsNothing);
+    expect(find.textContaining('Encontramos'), findsNothing);
   });
 
   testWidgets('avisa al pasar el tope de una categoría', (tester) async {

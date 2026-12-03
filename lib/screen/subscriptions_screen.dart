@@ -38,6 +38,7 @@ class SubscriptionsScreen extends StatelessWidget {
     final subs = context.watch<SubscriptionProvider>();
     final accent = subscriptionAccent(context);
     final all = subs.all;
+    final detected = subs.detected.length;
     final due = subs.dueSoon();
     final dueIds = {for (final s in due) s.id};
     final later = [
@@ -47,17 +48,17 @@ class SubscriptionsScreen extends StatelessWidget {
     final bottom = MediaQuery.paddingOf(context).bottom;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Suscripciones')),
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'subscriptions',
-        backgroundColor: accent,
-        foregroundColor: onColor(accent),
-        onPressed: () => _edit(context),
-        icon: const Icon(Icons.add_rounded),
-        label: const Text(
-          'Agregar suscripción',
-          style: TextStyle(fontWeight: FontWeight.w600),
-        ),
+      appBar: AppBar(
+        title: const Text('Suscripciones'),
+        actions: [
+          IconButton(
+            key: const ValueKey('add-subscription'),
+            tooltip: 'Agregar una a mano',
+            onPressed: () => _edit(context),
+            icon: const Icon(Icons.add_rounded),
+          ),
+          const SizedBox(width: 8),
+        ],
       ),
       body: ListView(
         padding: EdgeInsets.fromLTRB(20, 8, 20, bottom + 96),
@@ -69,15 +70,35 @@ class SubscriptionsScreen extends StatelessWidget {
                 FadeSlideIn(
                   child: _Summary(subs: subs, accent: accent),
                 ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 16),
+                if (detected > 0) ...[
+                  FadeSlideIn(
+                    index: 1,
+                    child: _DetectedNote(count: detected, accent: accent),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                const SizedBox(height: 8),
                 if (all.isEmpty)
                   SectionCard(
-                    child: EmptyState(
-                      color: accent,
-                      title: 'Sin suscripciones',
-                      message:
-                          'Agrega lo que pagas cada mes o cada año y te '
-                          'avisamos antes de cada cobro.',
+                    child: Column(
+                      children: [
+                        EmptyState(
+                          color: accent,
+                          title: 'Aún no vemos suscripciones',
+                          message:
+                              'Las detectamos solas en tus gastos: un mismo '
+                              'nombre que se cobra cada mes, trimestre o año '
+                              'con un monto parecido, como Netflix o el '
+                              'gimnasio.',
+                        ),
+                        TextButton.icon(
+                          style: TextButton.styleFrom(foregroundColor: accent),
+                          onPressed: () => _edit(context),
+                          icon: const Icon(Icons.add_rounded),
+                          label: const Text('Agregar una a mano'),
+                        ),
+                      ],
                     ),
                   )
                 else ...[
@@ -171,8 +192,64 @@ class SubscriptionsScreen extends StatelessWidget {
     await subs.delete(s);
     messenger.showSnackBar(
       SnackBar(
-        content: Text('Eliminaste ${s.name}.'),
-        action: SnackBarAction(label: 'Deshacer', onPressed: () => subs.put(s)),
+        content: Text(
+          s.detected
+              ? 'Quitamos ${s.name}: no la volveremos a sugerir.'
+              : 'Eliminaste ${s.name}.',
+        ),
+        action: SnackBarAction(
+          label: 'Deshacer',
+          onPressed: () => subs.restore(s),
+        ),
+      ),
+    );
+  }
+}
+
+/// Aviso de las suscripciones que se encontraron en los gastos.
+class _DetectedNote extends StatelessWidget {
+  const _DetectedNote({required this.count, required this.accent});
+
+  final int count;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTokens.of(context);
+    final textTheme = Theme.of(context).textTheme;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: accent.withValues(alpha: 0.22)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.auto_awesome_rounded, size: 20, color: accent),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: count == 1
+                        ? 'Encontramos 1 suscripción en tus gastos. '
+                        : 'Encontramos $count suscripciones en tus gastos. ',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  const TextSpan(
+                    text:
+                        'Toca una para revisarla o deslízala si no es una '
+                        'suscripción.',
+                  ),
+                ],
+              ),
+              style: textTheme.bodySmall?.copyWith(color: tokens.text),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -301,13 +378,30 @@ class _SubscriptionTile extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    s.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: textTheme.titleSmall?.copyWith(
-                      color: s.active ? tokens.text : tokens.textMuted,
-                    ),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          s.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.titleSmall?.copyWith(
+                            color: s.active ? tokens.text : tokens.textMuted,
+                          ),
+                        ),
+                      ),
+                      if (s.detected) ...[
+                        const SizedBox(width: 6),
+                        Tooltip(
+                          message: 'Detectada en tus gastos',
+                          child: Icon(
+                            Icons.auto_awesome_rounded,
+                            size: 15,
+                            color: accent,
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                   const SizedBox(height: 2),
                   Text(
@@ -381,6 +475,7 @@ class _SubscriptionFormState extends State<SubscriptionForm> {
   late bool _active = widget.initial?.active ?? true;
 
   bool get _editing => widget.initial != null;
+  bool get _detected => widget.initial?.detected ?? false;
 
   static DateTime _today() {
     final now = DateTime.now();
@@ -451,9 +546,21 @@ class _SubscriptionFormState extends State<SubscriptionForm> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                _editing ? 'Editar suscripción' : 'Nueva suscripción',
+                _detected
+                    ? 'Suscripción detectada'
+                    : _editing
+                    ? 'Editar suscripción'
+                    : 'Nueva suscripción',
                 style: textTheme.titleLarge,
               ),
+              if (_detected) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'La encontramos en ${widget.initial!.detectedCharges} '
+                  'gastos con este nombre. Revisa los datos y guárdala.',
+                  style: textTheme.bodySmall?.copyWith(color: tokens.textMuted),
+                ),
+              ],
               const SizedBox(height: 20),
               AmountField(
                 controller: _amount,
@@ -546,7 +653,11 @@ class _SubscriptionFormState extends State<SubscriptionForm> {
               ],
               const SizedBox(height: 24),
               SheetSubmitButton(
-                label: _editing ? 'Guardar cambios' : 'Agregar',
+                label: _detected
+                    ? 'Guardar'
+                    : _editing
+                    ? 'Guardar cambios'
+                    : 'Agregar',
                 accent: accent,
                 onPressed: _submit,
               ),

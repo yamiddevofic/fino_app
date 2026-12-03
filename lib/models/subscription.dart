@@ -27,6 +27,8 @@ class Subscription {
     this.category,
     this.note,
     this.active = true,
+    this.dismissed = false,
+    this.detectedCharges,
   }) : billingDay = billingDay ?? 0;
 
   final String id;
@@ -48,6 +50,19 @@ class Subscription {
   /// Pausada o cancelada: no suma al costo ni avisa de cobros.
   final bool active;
 
+  /// Quitada por el usuario: no se muestra y su nombre no se vuelve a
+  /// detectar en los gastos.
+  final bool dismissed;
+
+  /// Cobros encontrados en los gastos si la detectó la app y el usuario aún
+  /// no la guardó; `null` en las guardadas. No se guarda.
+  final int? detectedCharges;
+
+  bool get detected => detectedCharges != null;
+
+  /// Día del mes en que se cobra.
+  int get chargeDay => _day;
+
   /// Costo equivalente por mes.
   double get monthlyCost => amount / cycle.months;
 
@@ -65,6 +80,7 @@ class Subscription {
   }
 
   Subscription copyWith({
+    String? id,
     String? name,
     double? amount,
     BillingCycle? cycle,
@@ -73,8 +89,10 @@ class Subscription {
     Object? category = _keep,
     Object? note = _keep,
     bool? active,
+    bool? dismissed,
+    Object? detectedCharges = _keep,
   }) => Subscription(
-    id: id,
+    id: id ?? this.id,
     name: name ?? this.name,
     amount: amount ?? this.amount,
     cycle: cycle ?? this.cycle,
@@ -83,6 +101,10 @@ class Subscription {
     category: identical(category, _keep) ? this.category : category as String?,
     note: identical(note, _keep) ? this.note : note as String?,
     active: active ?? this.active,
+    dismissed: dismissed ?? this.dismissed,
+    detectedCharges: identical(detectedCharges, _keep)
+        ? this.detectedCharges
+        : detectedCharges as int?,
   );
 
   Map<String, Object?> toJson() => {
@@ -94,6 +116,7 @@ class Subscription {
     'category': category,
     'note': note,
     'active': active,
+    if (dismissed) 'dismissed': true,
   };
 
   /// `null` si faltan datos o tienen otro tipo.
@@ -116,6 +139,7 @@ class Subscription {
       category: json['category'] as String?,
       note: json['note'] as String?,
       active: json['active'] as bool? ?? true,
+      dismissed: json['dismissed'] == true,
     );
   }
 }

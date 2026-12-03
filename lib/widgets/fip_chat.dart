@@ -46,6 +46,7 @@ Map<String, Object?> fipContext(BuildContext context) {
             'monto': s.amount.round(),
             'cada': s.cycle.per,
             'proximo_cobro': DateFormat('yyyy-MM-dd').format(s.nextCharge),
+            if (s.detected) 'detectada_en_gastos': true,
           },
       ],
     },

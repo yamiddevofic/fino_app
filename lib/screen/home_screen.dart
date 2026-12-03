@@ -311,7 +311,7 @@ class HomeScreen extends StatelessWidget {
       color: accent,
       title: 'Suscripciones',
       subtitle: active.isEmpty
-          ? 'Lleva la cuenta de lo que pagas cada mes'
+          ? 'Las detectamos en tus gastos'
           : due.isNotEmpty
           ? '${due.first.name}: ${chargeWhen(due.first.daysUntil(DateTime.now())).toLowerCase()}'
           : '${active.length} activas',

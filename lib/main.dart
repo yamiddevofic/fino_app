@@ -122,7 +122,11 @@ class AppProviders extends StatelessWidget {
       ChangeNotifierProvider(create: (_) => SettingsProvider()),
       ChangeNotifierProvider(create: (_) => CategoryProvider()),
       ChangeNotifierProvider(create: (_) => AppLock()),
-      ChangeNotifierProvider(create: (_) => SubscriptionProvider()),
+      ChangeNotifierProvider(
+        create: (context) => SubscriptionProvider(
+          expenses: context.read<RecordProvider<Expense>>(),
+        ),
+      ),
       ChangeNotifierProvider(create: (_) => BudgetProvider()),
       if (supabase case final client?)
         Provider<ReportService?>.value(value: ReportService(client)),

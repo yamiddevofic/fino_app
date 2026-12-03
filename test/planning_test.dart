@@ -12,6 +12,7 @@ import 'package:fino_app/provider/category_provider.dart';
 import 'package:fino_app/provider/debts_provider.dart';
 import 'package:fino_app/provider/expenses_provider.dart';
 import 'package:fino_app/provider/incomes_provider.dart';
+import 'package:fino_app/provider/subscription_detector.dart';
 import 'package:fino_app/provider/subscriptions.dart';
 import 'package:fino_app/provider/sync_outbox.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -94,6 +95,123 @@ void main() {
       final back = Subscription.fromJson(s.id, s.toJson())!;
       expect(back.toJson(), s.toJson());
       expect(Subscription.fromJson('x', {'name': 'Sin monto'}), isNull);
+    });
+  });
+
+  group('detección', () {
+    final now = DateTime(2026, 12, 2);
+    Expense spent(String name, double amount, DateTime date) => Expense(
+      name: name,
+      amount: amount,
+      date: date,
+      category: 'Entretenimiento',
+    );
+
+    test('encuentra cobros mensuales, trimestrales y anuales', () {
+      final found = detectSubscriptions([
+        // Mensual con un mes sin registrar y una pequeña subida de precio.
+        spent('Spotify', 16900, DateTime(2026, 7, 10)),
+        spent('Spotify', 16900, DateTime(2026, 8, 11)),
+        spent('spotify ', 16900, DateTime(2026, 10, 9)),
+        spent('Spotify', 19900, DateTime(2026, 11, 10)),
+        // Dos cobros iguales bastan.
+        spent('Gimnasio', 90000, DateTime(2026, 10, 25)),
+        spent('Gimnasio', 90000, DateTime(2026, 11, 26)),
+        spent('Seguro', 300000, DateTime(2026, 3, 1)),
+        spent('Seguro', 300000, DateTime(2026, 9, 1)),
+        spent('Dominio', 80000, DateTime(2025, 12, 5)),
+        spent('Dominio', 85000, DateTime(2026, 12, 1)),
+      ], now: now);
+
+      final byName = {for (final s in found) s.name: s};
+      expect(byName.keys, unorderedEquals(['Spotify', 'Gimnasio', 'Dominio']));
+      final spotify = byName['Spotify']!;
+      expect(spotify.cycle, BillingCycle.monthly);
+      expect(spotify.amount, 19900);
+      expect(spotify.nextCharge, DateTime(2026, 12, 10));
+      expect(spotify.category, 'Entretenimiento');
+      expect(spotify.detectedCharges, 4);
+      expect(byName['Gimnasio']!.nextCharge, DateTime(2026, 12, 26));
+      expect(byName['Dominio']!.cycle, BillingCycle.yearly);
+      expect(byName['Dominio']!.nextCharge, DateTime(2027, 12, 1));
+    });
+
+    test('ignora compras frecuentes, montos que cambian y lo cancelado', () {
+      final found = detectSubscriptions([
+        // Cada semana: no es una suscripción.
+        for (var i = 0; i < 8; i++)
+          spent('Mercado', 120000, DateTime(2026, 10, 1 + i * 7)),
+        // Mensual pero con montos muy distintos.
+        spent('Restaurante', 40000, DateTime(2026, 9, 5)),
+        spent('Restaurante', 90000, DateTime(2026, 10, 5)),
+        spent('Restaurante', 60000, DateTime(2026, 11, 5)),
+        // Solo dos cobros mensuales con montos distintos.
+        spent('Uber', 20000, DateTime(2026, 10, 15)),
+        spent('Uber', 23000, DateTime(2026, 11, 15)),
+        // Dejó de cobrarse hace meses.
+        spent('HBO', 30000, DateTime(2026, 4, 3)),
+        spent('HBO', 30000, DateTime(2026, 5, 3)),
+        spent('HBO', 30000, DateTime(2026, 6, 3)),
+        // Montos pequeños.
+        spent('Tinto', 1500, DateTime(2026, 10, 2)),
+        spent('Tinto', 1500, DateTime(2026, 11, 2)),
+      ], now: now);
+      expect(found, isEmpty);
+
+      final skipped = detectSubscriptions(
+        [
+          spent('Netflix', 45000, DateTime(2026, 10, 5)),
+          spent('Netflix', 45000, DateTime(2026, 11, 5)),
+        ],
+        now: now,
+        skip: {'netflix'},
+      );
+      expect(skipped, isEmpty);
+    });
+
+    test('las guardadas toman el pago registrado en Gastos', () {
+      final s = sub(next: DateTime(2026, 11, 15), day: 15);
+      final paid = withPayments(s, [
+        spent('NETFLIX', 45000, DateTime(2026, 11, 14)),
+      ], now);
+      expect(paid.nextCharge, DateTime(2026, 12, 15));
+      // Un pago viejo no la mueve hacia atrás.
+      final old = withPayments(s, [
+        spent('netflix', 45000, DateTime(2026, 9, 15)),
+      ], now);
+      expect(old.nextCharge, DateTime(2026, 11, 15));
+    });
+
+    test('se guardan, se quitan y se pueden recuperar', () async {
+      final expenses = ExpenseProvider();
+      final subs = SubscriptionProvider(expenses: expenses, clock: () => now);
+      for (final month in [9, 10, 11]) {
+        await expenses.add(spent('Netflix', 45000, DateTime(2026, month, 5)));
+      }
+      final detected = subs.all.single;
+      expect(detected.detected, isTrue);
+      expect(subs.monthlyTotal, 45000);
+      expect(subs.items, isEmpty);
+
+      // Quitarla la oculta y no se vuelve a detectar.
+      await subs.delete(detected);
+      expect(subs.all, isEmpty);
+      final marker = subs.items.values.single;
+      expect(marker.dismissed, isTrue);
+      expect(marker.id, isNot(startsWith('auto:')));
+      await subs.restore(detected);
+      expect(subs.items, isEmpty);
+      expect(subs.all.single.detected, isTrue);
+
+      // Guardarla le da un id propio y sigue al día con los pagos.
+      await subs.put(subs.all.single.copyWith(amount: 50000));
+      final saved = subs.all.single;
+      expect(saved.detected, isFalse);
+      expect(saved.amount, 50000);
+      expect(saved.id, isNot(startsWith('auto:')));
+      expect(saved.nextCharge, DateTime(2026, 12, 5));
+      await expenses.add(spent('Netflix', 50000, DateTime(2026, 12, 2)));
+      expect(subs.all.single.nextCharge, DateTime(2027, 1, 5));
     });
   });
 
