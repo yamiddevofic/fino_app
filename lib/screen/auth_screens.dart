@@ -11,7 +11,8 @@ import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Decide qué mostrar al abrir la app: iniciar sesión, crear el PIN,
-/// pedirlo o el contenido.
+/// pedirlo o el contenido. Envuelve al Navigator de la app (ver
+/// `MaterialApp.builder`), por eso sus pantallas llevan su propio Overlay.
 class AuthGate extends StatefulWidget {
   const AuthGate({super.key, required this.child});
 
@@ -54,12 +55,61 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
     final signedIn = sync?.user != null;
 
     if (!signedIn && (lock.resettingPin || !lock.offlineMode)) {
-      return LoginScreen(allowOffline: !lock.resettingPin);
+      return _GateScreen(child: LoginScreen(allowOffline: !lock.resettingPin));
     }
-    if (!lock.hasPin) return const PinScreen.create();
-    if (lock.isLocked) return const PinScreen.unlock();
-    return widget.child;
+    if (!lock.hasPin) return const _GateScreen(child: PinScreen.create());
+    // Bloqueada, la app sigue montada pero oculta, sin foco ni animaciones,
+    // para volver al mismo lugar (con el chat o el formulario abiertos)
+    // después del PIN.
+    final locked = lock.isLocked;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ExcludeFocus(
+          excluding: locked,
+          child: TickerMode(
+            enabled: !locked,
+            child: Offstage(offstage: locked, child: widget.child),
+          ),
+        ),
+        if (locked) const _GateScreen(child: PinScreen.unlock()),
+      ],
+    );
   }
+}
+
+/// Pantalla de [AuthGate]. Como está por encima del Navigator de la app, le
+/// da el Overlay que necesitan sus campos y un ScaffoldMessenger propio
+/// para que no se vean los avisos de la app bloqueada.
+class _GateScreen extends StatefulWidget {
+  const _GateScreen({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_GateScreen> createState() => _GateScreenState();
+}
+
+class _GateScreenState extends State<_GateScreen> {
+  late final _entry = OverlayEntry(builder: (_) => widget.child);
+
+  @override
+  void didUpdateWidget(_GateScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _entry.markNeedsBuild();
+  }
+
+  @override
+  void dispose() {
+    _entry
+      ..remove()
+      ..dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      ScaffoldMessenger(child: Overlay(initialEntries: [_entry]));
 }
 
 /// Inicio de sesión con correo y contraseña. Se hace una vez por
