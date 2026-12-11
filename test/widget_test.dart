@@ -512,20 +512,29 @@ void main() {
     await settle(tester);
     expect(find.text('Resumen'), findsOneWidget);
 
+    // Lo que esté abierto encima (aquí el buscador; igual el chat con Fip)
+    // también queda tapado por el PIN y vuelve al desbloquear.
+    await tester.tap(find.byKey(const ValueKey('home-search')));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('search-field')), findsOneWidget);
+
     final lock = Provider.of<AppLock>(
-      tester.element(find.text('Resumen')),
+      tester.element(find.byKey(const ValueKey('search-field'))),
       listen: false,
     )..lock();
     await settle(tester);
     expect(find.text('Ingresa tu PIN'), findsOneWidget);
+    expect(find.byKey(const ValueKey('search-field')), findsNothing);
+    expect(find.text('Resumen'), findsNothing);
 
     await tester.enterText(find.byKey(const ValueKey('pin')), '0000');
     await tester.pump();
     expect(find.text('PIN incorrecto'), findsOneWidget);
     await tester.enterText(find.byKey(const ValueKey('pin')), '1357');
     await settle(tester);
-    expect(find.text('Resumen'), findsOneWidget);
     expect(lock.isLocked, isFalse);
+    expect(find.text('Ingresa tu PIN'), findsNothing);
+    expect(find.byKey(const ValueKey('search-field')), findsOneWidget);
   });
 
   testWidgets('el formulario sugiere la categoría según la descripción', (

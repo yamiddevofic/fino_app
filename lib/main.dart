@@ -176,7 +176,12 @@ class FinoApp extends StatelessWidget {
       locale: const Locale('es', 'CO'),
       supportedLocales: const [Locale('es', 'CO'), Locale('es')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      home: requireAuth ? AuthGate(child: shell) : shell,
+      home: shell,
+      // El bloqueo envuelve al Navigator y no solo a la página de inicio:
+      // así también tapa lo que esté abierto encima, como el chat con Fip.
+      builder: requireAuth
+          ? (context, navigator) => AuthGate(child: navigator!)
+          : null,
     );
   }
 }
