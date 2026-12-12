@@ -383,19 +383,24 @@ class _HomeShellState extends State<HomeShell>
             decoration: BoxDecoration(
               border: Border(top: BorderSide(color: tokens.border)),
             ),
-            child: NavigationBar(
-              selectedIndex: _index,
-              onDestinationSelected: _select,
-              indicatorColor: accent.withValues(alpha: 0.16),
-              destinations: [
-                for (final d in _destinations)
-                  NavigationDestination(
-                    icon: Icon(d.icon, color: tokens.textMuted),
-                    selectedIcon: Icon(d.selectedIcon, color: accent),
-                    label: d.shortLabel,
-                    tooltip: d.label,
-                  ),
-              ],
+            // Seis pestañas en un celular dejan unos 60 dp por etiqueta: con
+            // la letra grande del sistema se amontonaban. Solo aquí se limita.
+            child: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1,
+              child: NavigationBar(
+                selectedIndex: _index,
+                onDestinationSelected: _select,
+                indicatorColor: accent.withValues(alpha: 0.16),
+                destinations: [
+                  for (final d in _destinations)
+                    NavigationDestination(
+                      icon: Icon(d.icon, color: tokens.textMuted),
+                      selectedIcon: Icon(d.selectedIcon, color: accent),
+                      label: d.shortLabel,
+                      tooltip: d.label,
+                    ),
+                ],
+              ),
             ),
           ),
         ),

@@ -49,73 +49,86 @@ class RecordTile extends StatelessWidget {
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: Row(
-          children: [
-            if (kind.canMarkDone)
-              _DoneToggle(
-                done: done,
-                color: accent,
-                label: done
-                    ? 'Marcar como ${kind.pendingLabel!.toLowerCase()}'
-                    : 'Marcar como ${kind.doneLabel!.toLowerCase()}',
-                onPressed: onToggleDone,
-                child: icon,
-              )
-            else
-              icon,
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    record.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: textTheme.bodyLarge?.copyWith(
-                      fontWeight: FontWeight.w500,
-                      color: done ? tokens.textMuted : tokens.text,
-                      decoration: done ? TextDecoration.lineThrough : null,
-                      decorationColor: tokens.textMuted,
+        child: LayoutBuilder(
+          builder: (context, constraints) => Row(
+            children: [
+              if (kind.canMarkDone)
+                _DoneToggle(
+                  done: done,
+                  color: accent,
+                  label: done
+                      ? 'Marcar como ${kind.pendingLabel!.toLowerCase()}'
+                      : 'Marcar como ${kind.doneLabel!.toLowerCase()}',
+                  onPressed: onToggleDone,
+                  child: icon,
+                )
+              else
+                icon,
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      record.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.bodyLarge?.copyWith(
+                        fontWeight: FontWeight.w500,
+                        color: done ? tokens.textMuted : tokens.text,
+                        decoration: done ? TextDecoration.lineThrough : null,
+                        decorationColor: tokens.textMuted,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    details,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: textTheme.bodySmall?.copyWith(
-                      color: tokens.textMuted,
+                    const SizedBox(height: 2),
+                    Text(
+                      details,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: tokens.textMuted,
+                      ),
                     ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
-            // Etiqueta corta: junto al icono y el botón de eliminar tiene que
-            // caber en teléfonos estrechos. Es el mismo término del desglose.
-            if (record.pricePending)
-              Text(
-                'Sin precio',
-                style: textTheme.bodySmall?.copyWith(
-                  color: tokens.textMuted,
-                  fontStyle: FontStyle.italic,
-                ),
-              )
-            else
-              Text(
-                '$sign${formatCop(record.amount)}',
-                style: textTheme.bodyLarge?.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: done
-                      ? tokens.textMuted
-                      : kind == RecordKind.income
-                      ? accent
-                      : tokens.text,
-                  fontFeatures: tabularFigures,
+                  ],
                 ),
               ),
-          ],
+              const SizedBox(width: 12),
+              // Etiqueta corta: junto al icono y el botón de eliminar tiene que
+              // caber en teléfonos estrechos. Es el mismo término del desglose.
+              if (record.pricePending)
+                Text(
+                  'Sin precio',
+                  style: textTheme.bodySmall?.copyWith(
+                    color: tokens.textMuted,
+                    fontStyle: FontStyle.italic,
+                  ),
+                )
+              else
+                // Con montos grandes y letra grande el monto se encoge en vez
+                // de sacar la fila de la pantalla.
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: constraints.maxWidth * 0.45,
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                      '$sign${formatCop(record.amount)}',
+                      style: textTheme.bodyLarge?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: done
+                            ? tokens.textMuted
+                            : kind == RecordKind.income
+                            ? accent
+                            : tokens.text,
+                        fontFeatures: tabularFigures,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );

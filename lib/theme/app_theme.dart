@@ -159,13 +159,16 @@ ThemeData buildTheme(Brightness brightness) {
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       height: 68,
+      iconTheme: const WidgetStatePropertyAll(IconThemeData(size: 22)),
       indicatorShape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
       ),
       labelTextStyle: WidgetStateProperty.resolveWith(
         (states) => TextStyle(
           fontFamily: 'Poppins',
-          fontSize: 11.5,
+          fontSize: 11,
+          height: 1.2,
+          letterSpacing: 0,
           fontWeight: states.contains(WidgetState.selected)
               ? FontWeight.w600
               : FontWeight.w500,

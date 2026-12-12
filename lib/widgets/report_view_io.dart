@@ -22,15 +22,28 @@ class ReportView extends StatelessWidget {
   static const hasOwnExport = true;
 
   static Future<void> exportPdf(String html, String fileName) =>
-      Printing.layoutPdf(
-        name: fileName,
-        onLayout: (format) => Printing.convertHtml(format: format, html: html),
-      );
+      Printing.layoutPdf(name: fileName, onLayout: _toPdf(html));
+
+  // El plugin de Android convierte mal el margen izquierdo (lo multiplica
+  // por 1000 en vez de por 1000/72). Con los 2 cm del A4 que usa la vista
+  // previa el margen queda mas ancho que la pagina y la conversion nunca
+  // termina. Los margenes ya los pone la plantilla HTML, asi que se piden en
+  // cero; el limite de tiempo evita un indicador de carga eterno.
+  static LayoutCallback _toPdf(String html) =>
+      (format) => Printing.convertHtml(
+        format: format.copyWith(
+          marginLeft: 0,
+          marginTop: 0,
+          marginRight: 0,
+          marginBottom: 0,
+        ),
+        html: html,
+      ).timeout(const Duration(seconds: 40));
 
   @override
   Widget build(BuildContext context) {
     return PdfPreview(
-      build: (format) => Printing.convertHtml(format: format, html: html),
+      build: _toPdf(html),
       pdfFileName: '$fileName.pdf',
       canChangePageFormat: false,
       canChangeOrientation: false,

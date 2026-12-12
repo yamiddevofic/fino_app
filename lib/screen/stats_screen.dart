@@ -51,7 +51,14 @@ class _StatsScreenState extends State<StatsScreen> {
     final periodSelector = SegmentedButton<StatsPeriod>(
       segments: [
         for (final p in StatsPeriod.values)
-          ButtonSegment(value: p, label: Text(p.label)),
+          ButtonSegment(
+            value: p,
+            // Una sola línea: con letra grande "3 meses" se partía en dos.
+            label: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(p.label, maxLines: 1, softWrap: false),
+            ),
+          ),
       ],
       selected: {_period},
       showSelectedIcon: false,
@@ -184,8 +191,12 @@ Map<String, Object?> _reportStats(BuildContext context, ReportPeriod period) {
   ).toReportJson();
 }
 
-String _signedPct(double value) =>
-    '${value >= 0 ? '+' : '−'}${(value.abs() * 100).round()} %';
+/// Cambio de gasto para el resumen. Desde el doble se muestra como veces
+/// ("×91") porque un "+8967 %" no se lee de un vistazo.
+String _changeLabel(double value) {
+  if (value >= 1) return '×${NumberFormat('#,##0.#', 'es').format(1 + value)}';
+  return '${value >= 0 ? '+' : '−'}${(value.abs() * 100).round()} %';
+}
 
 class _Summary extends StatelessWidget {
   const _Summary({required this.stats});
@@ -203,24 +214,35 @@ class _Summary extends StatelessWidget {
         : '${DateFormat.yMMM('es').format(stats.start)} – '
               '${DateFormat.yMMM('es').format(DateTime(stats.end.year, stats.end.month - 1))}';
 
+    // Los montos se encogen en vez de empujar a su vecino.
+    Widget amount(double value, Color color, TextStyle? style) => FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: Text(
+        formatCop(value),
+        maxLines: 1,
+        style: style?.copyWith(
+          color: color,
+          fontWeight: FontWeight.w700,
+          fontFeatures: tabularFigures,
+        ),
+      ),
+    );
+
+    Widget caption(String text) => Text(
+      text,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: textTheme.labelMedium?.copyWith(color: tokens.textMuted),
+    );
+
     Widget figure(String label, double value, Color color) => Expanded(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: textTheme.labelMedium),
-          const SizedBox(height: 4),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              formatCop(value),
-              style: textTheme.titleMedium?.copyWith(
-                color: color,
-                fontWeight: FontWeight.w700,
-                fontFeatures: tabularFigures,
-              ),
-            ),
-          ),
+          caption(label),
+          const SizedBox(height: 2),
+          amount(value, color, textTheme.titleMedium),
         ],
       ),
     );
@@ -229,11 +251,6 @@ class _Summary extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            range[0].toUpperCase() + range.substring(1),
-            style: textTheme.bodySmall?.copyWith(color: tokens.textMuted),
-          ),
-          const SizedBox(height: 12),
           Row(
             children: [
               ProgressRing(
@@ -242,71 +259,80 @@ class _Summary extends StatelessWidget {
                 trackColor: tokens.surfaceMuted,
                 size: 76,
                 stroke: 8,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      rate == null ? '—' : '${(rate * 100).round()}%',
-                      style: textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          rate == null ? '—' : '${(rate * 100).round()}%',
+                          style: textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Text('ahorro', style: textTheme.labelSmall),
+                      ],
                     ),
-                    Text('ahorro', style: textTheme.labelSmall),
-                  ],
+                  ),
                 ),
               ),
               const SizedBox(width: 16),
               Expanded(
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        figure(
-                          'Ingresos',
-                          stats.income,
-                          RecordKind.income.accent(context),
-                        ),
-                        figure('Gastos', stats.expense, tokens.text),
-                      ],
+                    Text(
+                      range[0].toUpperCase() + range.substring(1),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: tokens.textMuted,
+                      ),
                     ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        figure(
-                          'Ahorro',
-                          stats.savings,
-                          stats.savings < 0 ? tokens.negative : tokens.positive,
-                        ),
-                        Expanded(
-                          child: change == null
-                              ? const SizedBox.shrink()
-                              : Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'Gastos vs. antes',
-                                      style: textTheme.labelMedium,
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      _signedPct(change),
-                                      style: textTheme.titleMedium?.copyWith(
-                                        fontWeight: FontWeight.w700,
-                                        color: change > 0
-                                            ? tokens.negative
-                                            : tokens.positive,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                        ),
-                      ],
+                    const SizedBox(height: 6),
+                    caption('Ahorro'),
+                    amount(
+                      stats.savings,
+                      stats.savings < 0 ? tokens.negative : tokens.positive,
+                      textTheme.titleLarge,
                     ),
                   ],
                 ),
               ),
             ],
           ),
+          const SizedBox(height: 16),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              figure(
+                'Ingresos',
+                stats.income,
+                RecordKind.income.accent(context),
+              ),
+              const SizedBox(width: 16),
+              figure('Gastos', stats.expense, tokens.text),
+            ],
+          ),
+          if (change != null) ...[
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(child: caption('Gastos frente al período anterior')),
+                const SizedBox(width: 12),
+                Text(
+                  _changeLabel(change),
+                  style: textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: tabularFigures,
+                    color: change > 0 ? tokens.negative : tokens.positive,
+                  ),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -375,33 +401,51 @@ class _Bar extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: textTheme.bodyMedium,
-                ),
-              ),
-              if (note != null) ...[
-                Text(
-                  note!,
-                  style: textTheme.bodySmall?.copyWith(
-                    color: noteColor ?? tokens.textMuted,
+          LayoutBuilder(
+            builder: (context, constraints) => Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: textTheme.bodyMedium,
                   ),
                 ),
                 const SizedBox(width: 8),
-              ],
-              Text(
-                formatCop(value),
-                style: textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
-                  fontFeatures: tabularFigures,
+                // El cambio y el monto se encogen juntos antes que desbordar.
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: constraints.maxWidth * 0.55,
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (note != null) ...[
+                          Text(
+                            note!,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: noteColor ?? tokens.textMuted,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                        Text(
+                          formatCop(value),
+                          style: textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: tabularFigures,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           const SizedBox(height: 4),
           ClipRRect(
@@ -438,7 +482,7 @@ class _Categories extends StatelessWidget {
               value: c.total,
               fraction: top > 0 ? c.total / top : 0,
               color: color,
-              note: c.change == null ? null : _signedPct(c.change!),
+              note: c.change == null ? null : _changeLabel(c.change!),
               noteColor: (c.change ?? 0) > 0.1
                   ? tokens.negative
                   : (c.change ?? 0) < -0.1

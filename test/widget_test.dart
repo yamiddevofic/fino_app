@@ -599,6 +599,40 @@ void main() {
     expect(find.text('PARA TOMAR DECISIONES'), findsOneWidget);
   });
 
+  testWidgets('las estadísticas caben con montos grandes y letra grande', (
+    tester,
+  ) async {
+    // Regresión: con cifras de siete dígitos los montos del resumen se
+    // pegaban y "3 meses" se partía en dos líneas.
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final now = DateTime.now();
+    await Hive.box<Income>(
+      RecordKind.income.boxName,
+    ).add(Income(name: 'Pago', amount: 1485400, date: now));
+    await Hive.box<Expense>(RecordKind.expense.boxName).addAll([
+      Expense(name: 'Mercado', amount: 1650200, date: now, category: 'Comida'),
+      Expense(
+        name: 'Tinto',
+        amount: 18000,
+        date: DateTime(now.year, now.month - 1, 10),
+        category: 'Comida',
+      ),
+    ]);
+    await pumpApp(tester, size: const Size(360, 740));
+    await tester.tap(find.byTooltip('Estadísticas'));
+    await settle(tester);
+
+    expect(find.text('\$ 1.485.400'), findsWidgets);
+    expect(find.text('\$ 1.650.200'), findsWidgets);
+    // 1.650.200 frente a 18.000: se lee como veces, no como "+9068 %".
+    expect(find.text('×91,7'), findsWidgets);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('3 meses'));
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('en pantallas anchas navega con un riel lateral', (tester) async {
     final expenses = Hive.box<Expense>(RecordKind.expense.boxName);
     await expenses.add(
